@@ -77,6 +77,42 @@ extension DrawingDocument {
     @IBAction func deselect(_ sender: Any?) { model.deselect() }
     @IBAction func invertSelection(_ sender: Any?) { model.invertSelection() }
 
+    @IBAction func growSelection(_ sender: Any?) {
+        guard let pixels = selectionAmount(
+            title: "Grow Selection",
+            message: "Expand the selection by this many pixels on every side."
+        ) else { return }
+        model.growSelection(by: pixels)
+    }
+
+    @IBAction func shrinkSelection(_ sender: Any?) {
+        guard let pixels = selectionAmount(
+            title: "Shrink Selection",
+            message: "Contract the selection by this many pixels on every side."
+        ) else { return }
+        model.shrinkSelection(by: pixels)
+    }
+
+    private func selectionAmount(title: String, message: String) -> Int? {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = message
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+
+        let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 220, height: 24))
+        input.stringValue = "1"
+        input.isBezeled = true
+        input.bezelStyle = .roundedBezel
+        alert.accessoryView = input
+        alert.window.initialFirstResponder = input
+
+        guard alert.runModal() == .alertFirstButtonReturn,
+              let amount = Int(input.stringValue), amount > 0
+        else { return nil }
+        return amount
+    }
+
     // MARK: - View
 
     @IBAction func zoomIn(_ sender: Any?) { model.zoomIn() }
@@ -237,6 +273,9 @@ extension DrawingDocument {
         case #selector(invertSelection(_:)):
             // Always available: with nothing selected it means "select all".
             return true
+
+        case #selector(growSelection(_:)), #selector(shrinkSelection(_:)):
+            return model.selection != nil
 
         case #selector(paste(_:)):
             // Menu validation runs as the menu opens, which is a fine moment to

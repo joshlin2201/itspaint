@@ -430,6 +430,7 @@ struct MenuBarTests {
         let titles = items(in: "Edit")
         for expected in ["Undo", "Redo", "Cut", "Copy", "Paste",
                          "Select All", "Deselect", "Invert Selection",
+                         "Grow Selection…", "Shrink Selection…",
                          "Crop to Selection", "Trim Borders"] {
             #expect(titles.contains(expected), "Edit is missing \(expected)")
         }
