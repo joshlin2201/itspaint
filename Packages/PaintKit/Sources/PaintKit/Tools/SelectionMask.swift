@@ -99,7 +99,11 @@ public struct Selection: Equatable, Sendable {
         guard maxX >= minX, maxY >= minY else { return self }
 
         let tight = PixelRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
-        guard tight != bounds else { return self }
+        if tight == bounds {
+            // The extent did not move, but a solid mask is still redundant. Do
+            // not return early here: rectangular selections are the cheap path.
+            return mask.allSatisfy { $0 == 255 } ? Selection(bounds: bounds) : self
+        }
 
         var trimmed = [UInt8](repeating: 0, count: tight.area)
         for y in 0..<tight.height {
@@ -111,6 +115,68 @@ public struct Selection: Equatable, Sendable {
         }
         // A mask that turned out to be a solid rectangle is just a rectangle.
         return Selection(bounds: tight, mask: trimmed.allSatisfy { $0 == 255 } ? nil : trimmed)
+    }
+
+    /// Expand the selection by `amount` pixels on every side, clipped to `canvas`.
+    ///
+    /// A rectangular selection stays rectangular. For a masked selection, each
+    /// output pixel takes the greatest coverage in its square neighbourhood, so
+    /// anti-aliased edges grow without turning into hard binary coverage.
+    public func grown(by amount: Int, clippedTo canvas: PixelRect) -> Selection? {
+        precondition(amount >= 0, "Selection growth must not be negative")
+        guard amount > 0, !bounds.isEmpty else { return self }
+
+        let expanded = bounds.insetBy(-amount).intersection(canvas)
+        guard !expanded.isEmpty else { return nil }
+        if mask == nil {
+            return Selection(bounds: expanded)
+        }
+
+        var grownMask = [UInt8](repeating: 0, count: expanded.area)
+        for y in expanded.minY..<expanded.maxY {
+            for x in expanded.minX..<expanded.maxX {
+                var value: UInt8 = 0
+                for sourceY in (y - amount)...(y + amount) {
+                    for sourceX in (x - amount)...(x + amount) {
+                        value = max(value, coverage(at: PixelPoint(x: sourceX, y: sourceY)))
+                    }
+                }
+                let index = (y - expanded.minY) * expanded.width + (x - expanded.minX)
+                grownMask[index] = value
+            }
+        }
+        return Selection(bounds: expanded, mask: grownMask).tightened()
+    }
+
+    /// Contract the selection by `amount` pixels on every side.
+    ///
+    /// Coverage outside the current bounds is zero, so a masked shape that
+    /// disappears under erosion returns `nil` rather than an empty rectangle.
+    public func shrunk(by amount: Int) -> Selection? {
+        precondition(amount >= 0, "Selection shrink must not be negative")
+        guard amount > 0, !bounds.isEmpty else { return self }
+
+        let contracted = bounds.insetBy(amount)
+        guard !contracted.isEmpty else { return nil }
+        if mask == nil {
+            return Selection(bounds: contracted)
+        }
+
+        var shrunkMask = [UInt8](repeating: 0, count: contracted.area)
+        for y in contracted.minY..<contracted.maxY {
+            for x in contracted.minX..<contracted.maxX {
+                var value: UInt8 = 255
+                for sourceY in (y - amount)...(y + amount) {
+                    for sourceX in (x - amount)...(x + amount) {
+                        value = min(value, coverage(at: PixelPoint(x: sourceX, y: sourceY)))
+                    }
+                }
+                let index = (y - contracted.minY) * contracted.width + (x - contracted.minX)
+                shrunkMask[index] = value
+            }
+        }
+        guard shrunkMask.contains(where: { $0 > 0 }) else { return nil }
+        return Selection(bounds: contracted, mask: shrunkMask).tightened()
     }
 
     /// Build a freeform selection from a closed polyline.

@@ -901,6 +901,26 @@ public final class PaintEngine {
         return previous.union(canvas.bounds)
     }
 
+    /// Grow the current selection without changing any canvas pixels.
+    @discardableResult
+    public func growSelection(by pixels: Int) -> PixelRect {
+        let dirty = commitFloating().union(selectionOverlayRect())
+        guard pixels > 0, let current = selection else { return dirty }
+        selection = current.grown(by: pixels, clippedTo: canvas.bounds)
+        lassoPath = []
+        return dirty.union(selectionOverlayRect())
+    }
+
+    /// Shrink the current selection, clearing it when erosion leaves nothing.
+    @discardableResult
+    public func shrinkSelection(by pixels: Int) -> PixelRect {
+        let dirty = commitFloating().union(selectionOverlayRect())
+        guard pixels > 0, let current = selection else { return dirty }
+        selection = current.shrunk(by: pixels)
+        lassoPath = []
+        return dirty.union(selectionOverlayRect())
+    }
+
     public func selectAll() {
         _ = commitFloating()
         lassoPath = []

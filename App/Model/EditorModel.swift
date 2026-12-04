@@ -752,6 +752,16 @@ final class EditorModel {
 
     func invertSelection() { noteChange(engine.invertSelection()) }
 
+    func growSelection(by pixels: Int) {
+        guard finishTextEditing() else { return }
+        noteChange(engine.growSelection(by: pixels))
+    }
+
+    func shrinkSelection(by pixels: Int) {
+        guard finishTextEditing() else { return }
+        noteChange(engine.shrinkSelection(by: pixels))
+    }
+
     /// True while something pasted or lifted is still floating, so the chrome
     /// can offer what to do with it.
     ///
