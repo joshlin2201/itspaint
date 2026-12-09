@@ -99,7 +99,9 @@ public struct Selection: Equatable, Sendable {
         guard maxX >= minX, maxY >= minY else { return self }
 
         let tight = PixelRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
-        guard tight != bounds else { return self }
+        if tight == bounds {
+            return mask.allSatisfy { $0 == 255 } ? Selection(bounds: bounds) : self
+        }
 
         var trimmed = [UInt8](repeating: 0, count: tight.area)
         for y in 0..<tight.height {
@@ -111,6 +113,73 @@ public struct Selection: Equatable, Sendable {
         }
         // A mask that turned out to be a solid rectangle is just a rectangle.
         return Selection(bounds: tight, mask: trimmed.allSatisfy { $0 == 255 } ? nil : trimmed)
+    }
+
+    /// Combine two selections by taking the maximum coverage at each pixel.
+    public func union(_ other: Selection) -> Selection {
+        if isEmpty { return other }
+        if other.isEmpty { return self }
+
+        let combinedBounds = bounds.union(other.bounds)
+        if isRectangular && other.isRectangular && bounds == combinedBounds && other.bounds == combinedBounds {
+            return Selection(bounds: combinedBounds)
+        }
+
+        var combined = [UInt8](repeating: 0, count: combinedBounds.area)
+        for y in combinedBounds.minY..<combinedBounds.maxY {
+            let row = (y - combinedBounds.minY) * combinedBounds.width
+            for x in combinedBounds.minX..<combinedBounds.maxX {
+                let point = PixelPoint(x: x, y: y)
+                combined[row + (x - combinedBounds.minX)] = max(coverage(at: point), other.coverage(at: point))
+            }
+        }
+        return Selection(bounds: combinedBounds, mask: combined).tightened()
+    }
+
+    /// Keep only the region covered by both selections, or `nil` when disjoint.
+    public func intersection(_ other: Selection) -> Selection? {
+        let overlap = bounds.intersection(other.bounds)
+        guard !overlap.isEmpty else { return nil }
+        if isRectangular && other.isRectangular {
+            return Selection(bounds: overlap)
+        }
+
+        var combined = [UInt8](repeating: 0, count: overlap.area)
+        var anyCovered = false
+        for y in overlap.minY..<overlap.maxY {
+            let row = (y - overlap.minY) * overlap.width
+            for x in overlap.minX..<overlap.maxX {
+                let point = PixelPoint(x: x, y: y)
+                let value = min(coverage(at: point), other.coverage(at: point))
+                if value > 0 { anyCovered = true }
+                combined[row + (x - overlap.minX)] = value
+            }
+        }
+        guard anyCovered else { return nil }
+        return Selection(bounds: overlap, mask: combined).tightened()
+    }
+
+    /// Remove `other`'s coverage from this selection, returning `nil` if nothing remains.
+    public func subtracting(_ other: Selection) -> Selection? {
+        guard !isEmpty else { return nil }
+        let overlap = bounds.intersection(other.bounds)
+        guard !overlap.isEmpty else { return self }
+
+        var combined = [UInt8](repeating: 0, count: bounds.area)
+        var anyCovered = false
+        for y in bounds.minY..<bounds.maxY {
+            let row = (y - bounds.minY) * bounds.width
+            for x in bounds.minX..<bounds.maxX {
+                let point = PixelPoint(x: x, y: y)
+                let a = coverage(at: point)
+                let b = other.coverage(at: point)
+                let value = a > b ? a - b : 0
+                if value > 0 { anyCovered = true }
+                combined[row + (x - bounds.minX)] = value
+            }
+        }
+        guard anyCovered else { return nil }
+        return Selection(bounds: bounds, mask: combined).tightened()
     }
 
     /// Build a freeform selection from a closed polyline.
