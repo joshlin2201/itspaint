@@ -105,6 +105,49 @@ public enum ImageTransform {
         }
     }
 
+    // MARK: - Selection-scoped permutations
+
+    /// Flip the pixels inside `selection` horizontally in place, leaving all other pixels unchanged.
+    public static func flippedHorizontally(_ bitmap: Bitmap, selection: Selection) -> Bitmap {
+        guard let extracted = bitmap.extract(selection) else { return bitmap }
+        var out = bitmap
+        out.fill(selection, with: .clear)
+        out.composite(
+            flippedHorizontally(extracted),
+            at: PixelPoint(x: selection.bounds.minX, y: selection.bounds.minY)
+        )
+        return out
+    }
+
+    /// Flip the pixels inside `selection` vertically in place, leaving all other pixels unchanged.
+    public static func flippedVertically(_ bitmap: Bitmap, selection: Selection) -> Bitmap {
+        guard let extracted = bitmap.extract(selection) else { return bitmap }
+        var out = bitmap
+        out.fill(selection, with: .clear)
+        out.composite(
+            flippedVertically(extracted),
+            at: PixelPoint(x: selection.bounds.minX, y: selection.bounds.minY)
+        )
+        return out
+    }
+
+    /// Rotate the pixels inside `selection` by `rotation`, keeping the selection's centre.
+    /// For non-square 90° rotations, any rotated pixels extending beyond the canvas bounds are clipped.
+    public static func rotated(_ bitmap: Bitmap, by rotation: Rotation, selection: Selection) -> Bitmap {
+        guard let extracted = bitmap.extract(selection) else { return bitmap }
+        var out = bitmap
+        out.fill(selection, with: .clear)
+        let transformed = rotated(extracted, by: rotation)
+        let centerX = selection.bounds.minX + selection.bounds.width / 2
+        let centerY = selection.bounds.minY + selection.bounds.height / 2
+        let origin = PixelPoint(
+            x: centerX - transformed.width / 2,
+            y: centerY - transformed.height / 2
+        )
+        out.composite(transformed, at: origin)
+        return out
+    }
+
     /// Crop to `rect`, clipped to the image.
     public static func cropped(_ bitmap: Bitmap, to rect: PixelRect) -> Bitmap? {
         let extracted = bitmap.extract(rect)
