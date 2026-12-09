@@ -973,19 +973,25 @@ final class EditorModel {
     func flipHorizontally() {
         guard finishTextEditing() else { return }
         landPendingWork()
-        replace(ImageTransform.flippedHorizontally(canvas), named: "Flip horizontal")
+        let transformed = engine.selection.map { ImageTransform.flippedHorizontally(canvas, selection: $0) }
+            ?? ImageTransform.flippedHorizontally(canvas)
+        replace(transformed, named: "Flip horizontal")
     }
 
     func flipVertically() {
         guard finishTextEditing() else { return }
         landPendingWork()
-        replace(ImageTransform.flippedVertically(canvas), named: "Flip vertical")
+        let transformed = engine.selection.map { ImageTransform.flippedVertically(canvas, selection: $0) }
+            ?? ImageTransform.flippedVertically(canvas)
+        replace(transformed, named: "Flip vertical")
     }
 
     func rotate(_ rotation: ImageTransform.Rotation) {
         guard finishTextEditing() else { return }
         landPendingWork()
-        replace(ImageTransform.rotated(canvas, by: rotation), named: rotation.displayName)
+        let transformed = engine.selection.map { ImageTransform.rotated(canvas, by: rotation, selection: $0) }
+            ?? ImageTransform.rotated(canvas, by: rotation)
+        replace(transformed, named: rotation.displayName)
     }
 
     /// Straighten by an arbitrary angle, filling the exposed corners with the
