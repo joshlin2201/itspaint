@@ -166,6 +166,7 @@ enum MainMenuBuilder {
         add(to: menu, "Zoom to Fit", #selector(AppCommands.zoomToFit(_:)), "9")
         menu.addItem(.separator())
         add(to: menu, "Show Pixel Grid", #selector(AppCommands.togglePixelGrid(_:)), "'")
+        add(to: menu, "Show Loupe", #selector(AppCommands.toggleLoupe(_:)), "")
 
         // Snapping is a drag modifier, not a tool, so it lives beside the other
         // view-level switches rather than costing a rail cell — the rail lists
@@ -442,6 +443,7 @@ enum MainMenuBuilder {
     func zoomOut(_ sender: Any?)
     func zoomActual(_ sender: Any?)
     func togglePixelGrid(_ sender: Any?)
+    func toggleLoupe(_ sender: Any?)
     func toggleSnapToGrid(_ sender: Any?)
     func setSnapGrid(_ sender: Any?)
     func showColours(_ sender: Any?)

@@ -93,6 +93,7 @@ extension DrawingDocument {
         )
     }
     @IBAction func togglePixelGrid(_ sender: Any?) { model.showsGrid.toggle() }
+    @IBAction func toggleLoupe(_ sender: Any?) { model.showsLoupe.toggle() }
 
     /// Off, or the last spacing used. The menu carries the sizes; this is the
     /// keystroke, and it should return you to the grid you were working on
@@ -211,6 +212,10 @@ extension DrawingDocument {
             // The grid is meaningless until a pixel is comfortably bigger than
             // the line that would draw it.
             return model.zoom >= 4
+
+        case #selector(toggleLoupe(_:)):
+            menuItem.state = model.showsLoupe ? .on : .off
+            return true
 
         case #selector(toggleSnapToGrid(_:)):
             menuItem.state = model.snapGrid > 0 ? .on : .off

@@ -299,6 +299,7 @@ final class EditorModel {
     var isOptionsExpanded: Bool = true
 
     var showsGrid: Bool = false
+    var showsLoupe: Bool = false
     /// Alignment-grid spacing in pixels, 0 for off. Mirrors `settings.snapGrid`.
     ///
     /// Turning it on draws the grid too. Snapping you cannot see is a drag that
