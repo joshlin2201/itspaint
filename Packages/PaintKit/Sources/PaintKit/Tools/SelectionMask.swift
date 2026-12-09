@@ -99,7 +99,9 @@ public struct Selection: Equatable, Sendable {
         guard maxX >= minX, maxY >= minY else { return self }
 
         let tight = PixelRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
-        guard tight != bounds else { return self }
+        if tight == bounds {
+            return mask.allSatisfy { $0 == 255 } ? Selection(bounds: bounds) : self
+        }
 
         var trimmed = [UInt8](repeating: 0, count: tight.area)
         for y in 0..<tight.height {
