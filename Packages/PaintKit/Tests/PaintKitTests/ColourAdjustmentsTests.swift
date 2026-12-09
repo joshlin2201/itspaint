@@ -67,7 +67,8 @@ struct ColourAdjustmentsTests {
 
         let inside = bmp.pixel(at: PixelPoint(x: 1, y: 1))
         let outside = bmp.pixel(at: PixelPoint(x: 0, y: 0))
-        #expect(inside.r == inside.g && inside.g == inside.b)
+        #expect(inside.r == inside.g)
+        #expect(inside.g == inside.b)
         #expect(outside == RGBA8(r: 200, g: 50, b: 50, a: 255))
     }
 }
