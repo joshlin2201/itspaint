@@ -180,6 +180,14 @@ final class CanvasNSView: NSView {
 
     /// Revision this view has already scheduled a repaint for.
     private var paintedRevision = -1
+    private var loupePoint: NSPoint?
+    private static let loupeDiameter: CGFloat = 128
+    private static let loupeMagnification: CGFloat = 4
+
+    private func loupeDirtyRect(around center: NSPoint) -> NSRect {
+        let radius = Self.loupeDiameter / 2 + 2
+        return NSRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
+    }
 
     /// Convert a view point to canvas pixel coordinates.
     private func pixelPoint(from viewPoint: NSPoint) -> PixelPoint {
@@ -366,6 +374,69 @@ final class CanvasNSView: NSView {
         }
         drawBrushPreview(context: context, model: model)
         drawPixelCursor(context: context, model: model)
+        drawLoupe(image: image, context: context, model: model)
+    }
+
+    private func drawLoupe(image: CGImage, context: CGContext, model: EditorModel) {
+        guard model.showsLoupe,
+              !model.isDragging,
+              !model.engine.isDrawing,
+              let center = loupePoint
+        else { return }
+
+        let canvas = model.engine.canvas
+        guard canvas.width > 0, canvas.height > 0, bounds.width > 0, bounds.height > 0 else { return }
+
+        let sx = bounds.width / Double(canvas.width)
+        let sy = bounds.height / Double(canvas.height)
+        let scale = max(zoom * Self.loupeMagnification, Self.loupeMagnification)
+        let radius = Self.loupeDiameter / 2
+        let lensRect = CGRect(
+            x: center.x - radius,
+            y: center.y - radius,
+            width: Self.loupeDiameter,
+            height: Self.loupeDiameter
+        )
+
+        let canvasCenterX = center.x / sx
+        let canvasCenterY = center.y / sy
+        let sampleSpanX = Self.loupeDiameter / scale
+        let sampleSpanY = Self.loupeDiameter / scale
+        let minX = max(0, Int(floor(canvasCenterX - sampleSpanX / 2)) - 1)
+        let minY = max(0, Int(floor(canvasCenterY - sampleSpanY / 2)) - 1)
+        let maxX = min(canvas.width, Int(ceil(canvasCenterX + sampleSpanX / 2)) + 1)
+        let maxY = min(canvas.height, Int(ceil(canvasCenterY + sampleSpanY / 2)) + 1)
+
+        context.saveGState()
+        context.addEllipse(in: lensRect)
+        context.clip()
+        context.setFillColor(NSColor.controlBackgroundColor.cgColor)
+        context.fill(lensRect)
+
+        if maxX > minX, maxY > minY,
+           let crop = image.cropping(to: CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY))
+        {
+            context.interpolationQuality = .none
+            context.setShouldAntialias(false)
+            // View is flipped; flip back around lens centre for CGImage bottom-up blit.
+            context.translateBy(x: 0, y: lensRect.minY + lensRect.maxY)
+            context.scaleBy(x: 1, y: -1)
+            let drawX = center.x + (Double(minX) - canvasCenterX) * scale
+            let drawY = center.y + (canvasCenterY - Double(maxY)) * scale
+            context.draw(crop, in: CGRect(
+                x: drawX,
+                y: drawY,
+                width: Double(maxX - minX) * scale,
+                height: Double(maxY - minY) * scale
+            ))
+        }
+        context.restoreGState()
+
+        context.saveGState()
+        context.setStrokeColor(NSColor.separatorColor.cgColor)
+        context.setLineWidth(1)
+        context.strokeEllipse(in: lensRect.insetBy(dx: 0.5, dy: 0.5))
+        context.restoreGState()
     }
 
     /// A quiet semantic checkerboard under alpha, clipped to the dirty rect.
@@ -1534,8 +1605,19 @@ final class CanvasNSView: NSView {
     override func mouseMoved(with event: NSEvent) {
         guard let model else { return }
         let previous = model.pointerPosition
-        let point = pixelPoint(for: event)
+        let viewPoint = convert(event.locationInWindow, from: nil)
+        let point = pixelPoint(from: viewPoint)
         model.pointerPosition = point
+
+        if model.showsLoupe && !model.isDragging && !model.engine.isDrawing {
+            let previousLoupe = loupePoint
+            loupePoint = viewPoint
+            if let previousLoupe { setNeedsDisplay(loupeDirtyRect(around: previousLoupe)) }
+            setNeedsDisplay(loupeDirtyRect(around: viewPoint))
+        } else if let previousLoupe = loupePoint {
+            loupePoint = nil
+            setNeedsDisplay(loupeDirtyRect(around: previousLoupe))
+        }
 
         // A polygon in progress rubber-bands to the pointer between clicks.
         if model.engine.hasPendingShape, model.tool == .shape, model.shapeKind == .polygon {
@@ -1569,6 +1651,10 @@ final class CanvasNSView: NSView {
 
     override func mouseExited(with event: NSEvent) {
         model?.pointerPosition = nil
+        if let previousLoupe = loupePoint {
+            loupePoint = nil
+            setNeedsDisplay(loupeDirtyRect(around: previousLoupe))
+        }
     }
 
     // MARK: - Keyboard
