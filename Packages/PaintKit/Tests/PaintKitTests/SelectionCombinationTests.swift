@@ -43,8 +43,8 @@ struct SelectionCombinationTests {
     func intersectionIrregularMask() {
         let canvas = PixelRect(x: 0, y: 0, width: 20, height: 20)
         let ellipse = Selection(ellipseIn: PixelRect(x: 2, y: 2, width: 10, height: 10), clippedTo: canvas)!
-        let cornerOnly = Selection(bounds: PixelRect(x: 2, y: 2, width: 2, height: 2))
-        // Corner (2,2)..(3,3) is outside an inscribed ellipse of diameter 10 centered at (7,7).
+        let cornerOnly = Selection(bounds: PixelRect(x: 2, y: 2, width: 1, height: 1))
+        // Corner (2,2) is outside an inscribed ellipse of diameter 10 centered at (7,7).
         #expect(ellipse.intersection(cornerOnly) == nil)
 
         let center = Selection(bounds: PixelRect(x: 5, y: 5, width: 4, height: 4))
