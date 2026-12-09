@@ -237,6 +237,13 @@ struct ToolOptions: View {
                     })
                 }
             }
+            if model.shapeKind == .line || model.shapeKind == .curve {
+                OptionRow("Arrows") {
+                    OptionSegment(selection: $model.arrowEnds, options: ArrowEnds.allCases.map {
+                        .init(value: $0, label: $0.displayName)
+                    })
+                }
+            }
             if strokes {
                 OptionRow("Edges") {
                     OptionSegment(selection: $model.smoothEdges, options: [

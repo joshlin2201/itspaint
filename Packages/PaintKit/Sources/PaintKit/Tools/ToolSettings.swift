@@ -14,6 +14,21 @@ public enum CloneMode: String, CaseIterable, Codable, Sendable {
     }
 }
 
+public enum ArrowEnds: String, CaseIterable, Codable, Sendable, Identifiable {
+    case none, start, end, both
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .none: "None"
+        case .start: "Start"
+        case .end: "End"
+        case .both: "Both"
+        }
+    }
+}
+
 public struct ToolSettings: Equatable, Sendable {
     public var tool: ToolKind
     public var shapeKind: ShapeKind
@@ -92,6 +107,8 @@ public struct ToolSettings: Equatable, Sendable {
     public var smoothEdges: Bool
     /// Whether shape outlines are solid, dashed or dotted.
     public var strokeDash: Raster.Dash
+    /// Which ends of a line or curve carry an arrowhead.
+    public var arrowEnds: ArrowEnds
     /// Which region the select tool resolves.
     public var selectionKind: SelectionKind
     /// Colour tolerance for Instant Alpha, 0...255.
@@ -140,6 +157,7 @@ public struct ToolSettings: Equatable, Sendable {
         softenStrength: Double = 0.4,
         cloneSoftTip: Bool = true,
         strokeDash: Raster.Dash = .solid,
+        arrowEnds: ArrowEnds = .none,
         selectionKind: SelectionKind = .rectangle,
         selectionTolerance: Int = 12,
         sprayDensity: Double = 0.12,
@@ -163,6 +181,7 @@ public struct ToolSettings: Equatable, Sendable {
         self.softenStrength = min(0.85, max(0.15, softenStrength))
         self.cloneSoftTip = cloneSoftTip
         self.strokeDash = strokeDash
+        self.arrowEnds = arrowEnds
         self.selectionKind = selectionKind
         self.selectionTolerance = min(255, max(0, selectionTolerance))
         self.sprayDensity = min(1, max(0.02, sprayDensity))
