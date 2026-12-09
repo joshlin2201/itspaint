@@ -577,13 +577,53 @@ public final class PaintEngine {
             if !previousDirty.isEmpty {
                 canvas.restore(previousDirty, from: before)
             }
-            let drawn = Raster.strokeCurve(
+            let colour = colours.colour(for: button).rgba8
+            var drawn = Raster.strokeCurve(
                 from: a, through: point, to: b,
                 brush: activeBrush,
-                colour: colours.colour(for: button).rgba8,
+                colour: colour,
                 into: &canvas,
                 dash: settings.strokeDash
             )
+            if settings.arrowEnds != .none {
+                let control = PixelPoint(
+                    x: 2 * point.x - (a.x + b.x) / 2,
+                    y: 2 * point.y - (a.y + b.y) / 2
+                )
+                let chordDX = Double(b.x - a.x)
+                let chordDY = Double(b.y - a.y)
+                let maxLen = (chordDX * chordDX + chordDY * chordDY).squareRoot() / 3
+                if settings.arrowEnds == .start || settings.arrowEnds == .both {
+                    let sdx = Double(a.x - control.x)
+                    let sdy = Double(a.y - control.y)
+                    let useFallback = (sdx * sdx + sdy * sdy) <= 0.25
+                    drawn = drawn.union(Raster.strokeArrowhead(
+                        at: a,
+                        dx: useFallback ? -chordDX : sdx,
+                        dy: useFallback ? -chordDY : sdy,
+                        maxLength: maxLen,
+                        brush: activeBrush,
+                        colour: colour,
+                        into: &canvas,
+                        smooth: settings.smoothEdges
+                    ))
+                }
+                if settings.arrowEnds == .end || settings.arrowEnds == .both {
+                    let edx = Double(b.x - control.x)
+                    let edy = Double(b.y - control.y)
+                    let useFallback = (edx * edx + edy * edy) <= 0.25
+                    drawn = drawn.union(Raster.strokeArrowhead(
+                        at: b,
+                        dx: useFallback ? chordDX : edx,
+                        dy: useFallback ? chordDY : edy,
+                        maxLength: maxLen,
+                        brush: activeBrush,
+                        colour: colour,
+                        into: &canvas,
+                        smooth: settings.smoothEdges
+                    ))
+                }
+            }
             gesture = .bend(before: before, a: a, b: b, dirty: drawn, button: button)
             return previousDirty.union(drawn)
 
@@ -2243,6 +2283,23 @@ public final class PaintEngine {
             dirty = strokeEdge(
                 from: origin, to: end, brush: brush, colour: stroke, dash: settings.strokeDash
             )
+            if settings.shapeKind == .line, settings.arrowEnds != .none {
+                let dx = Double(end.x - origin.x)
+                let dy = Double(end.y - origin.y)
+                let maxLen = (dx * dx + dy * dy).squareRoot() / 3
+                if settings.arrowEnds == .start || settings.arrowEnds == .both {
+                    dirty = dirty.union(Raster.strokeArrowhead(
+                        at: origin, dx: -dx, dy: -dy, maxLength: maxLen,
+                        brush: brush, colour: stroke, into: &canvas, smooth: settings.smoothEdges
+                    ))
+                }
+                if settings.arrowEnds == .end || settings.arrowEnds == .both {
+                    dirty = dirty.union(Raster.strokeArrowhead(
+                        at: end, dx: dx, dy: dy, maxLength: maxLen,
+                        brush: brush, colour: stroke, into: &canvas, smooth: settings.smoothEdges
+                    ))
+                }
+            }
 
         case .arrow:
             dirty = Raster.strokeArrow(

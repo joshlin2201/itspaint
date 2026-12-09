@@ -578,8 +578,52 @@ public enum Raster {
                                   colour: colour, into: &bitmap)
             : strokeLine(from: a, to: shaftEnd, brush: brush, colour: colour, into: &bitmap)
 
+        dirty = dirty.union(
+            strokeArrowhead(
+                at: b,
+                dx: dx,
+                dy: dy,
+                maxLength: length / 3,
+                brush: brush,
+                colour: colour,
+                into: &bitmap,
+                smooth: smooth
+            )
+        )
+        return dirty
+    }
+
+    /// Draw a solid arrowhead at `tip` pointing along `(dx, dy)`, scaled by `brush.size`.
+    @discardableResult
+    public static func strokeArrowhead(
+        at tip: PixelPoint,
+        dx: Double,
+        dy: Double,
+        maxLength: Double? = nil,
+        brush: Brush,
+        colour: RGBA8,
+        into bitmap: inout Bitmap,
+        smooth: Bool = false
+    ) -> PixelRect {
+        let length = (dx * dx + dy * dy).squareRoot()
+        guard length > 0.5 else { return .empty }
+
+        let weight = Double(max(1, brush.size))
+        var headLength = max(8, weight * 3.5)
+        if let maxLength {
+            headLength = min(maxLength, headLength)
+        }
+        let headHalfWidth = max(4, weight * 1.9)
+
+        let ux = dx / length
+        let uy = dy / length
+        let baseX = Double(tip.x) - ux * headLength
+        let baseY = Double(tip.y) - uy * headLength
+        let px = -uy
+        let py = ux
+
         let head = [
-            b,
+            tip,
             PixelPoint(
                 x: Int((baseX + px * headHalfWidth).rounded()),
                 y: Int((baseY + py * headHalfWidth).rounded())
@@ -589,7 +633,7 @@ public enum Raster {
                 y: Int((baseY - py * headHalfWidth).rounded())
             ),
         ]
-        dirty = dirty.union(fillPolygon(head, colour: colour, into: &bitmap))
+        var dirty = fillPolygon(head, colour: colour, into: &bitmap)
         // Outline the head too, so its edges match the shaft's weight and it
         // does not look softer than the line it terminates.
         dirty = dirty.union(

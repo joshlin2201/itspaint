@@ -86,6 +86,7 @@ final class EditorModel {
 
     /// Solid, dashed or dotted outlines.
     var strokeDash: Raster.Dash { didSet { engine.settings.strokeDash = strokeDash } }
+    var arrowEnds: ArrowEnds { didSet { engine.settings.arrowEnds = arrowEnds } }
 
     var sprayDensity: Double { didSet { engine.settings.sprayDensity = sprayDensity } }
 
@@ -339,6 +340,7 @@ final class EditorModel {
         self.cloneSoftTip = engine.settings.cloneSoftTip
         self.selectionKind = engine.settings.selectionKind
         self.strokeDash = engine.settings.strokeDash
+        self.arrowEnds = engine.settings.arrowEnds
         self.sprayDensity = engine.settings.sprayDensity
         self.textSize = engine.settings.textStyle.pointSize
         self.textFont = engine.settings.textStyle.fontName
