@@ -60,12 +60,12 @@ struct ColourAdjustmentsTests {
     }
 
     @Test("Bitmap.map applies adjustments only inside selection")
-    func bitmapMapWithSelection() {
+    func bitmapMapWithSelection() throws {
         var bmp = Bitmap(width: 4, height: 4, fill: RGBA8(r: 200, g: 50, b: 50, a: 255))
         let sel = Selection(bounds: PixelRect(x: 1, y: 1, width: 2, height: 2))
         bmp.map(sel, ImageTransform.saturation(0.0))
 
-        let inside = bmp.pixel(at: PixelPoint(x: 1, y: 1))
+        let inside = try #require(bmp.pixel(at: PixelPoint(x: 1, y: 1)))
         let outside = bmp.pixel(at: PixelPoint(x: 0, y: 0))
         #expect(inside.r == inside.g)
         #expect(inside.g == inside.b)
