@@ -7,6 +7,11 @@ version may still carry breaking changes to the document format.
 
 ## [Unreleased]
 
+### Fixed
+- **The rating prompt starts its count again.** The count of saves and exports that
+  decides when the app asks for a rating carried over from versions whose prompt had no
+  window, so anyone past three saves there would not be asked until their 25th.
+
 ## [0.25.0] — 2026-11-23
 
 ### Changed

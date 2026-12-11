@@ -1111,7 +1111,13 @@ enum RatingRequest {
 
     /// Namespaced, because this key outlives any one release and a bare
     /// `"exports"` in the shared domain is a collision waiting to happen.
-    static let exportsKey = "com.joshlin.itspaint.successfulExports"
+    ///
+    /// `.v2` since 2026-12-11. Everyone who passed 3 under the old key did so while the
+    /// ask went through the windowless `SKStoreReviewController` call, and with 0
+    /// ratings on all seven storefronts nothing shows that one ever appeared. Kept, that
+    /// count meant the people who use the app most would not meet the window-based ask
+    /// until their 25th save. A fresh key gives them both chances through it.
+    static let exportsKey = "com.joshlin.itspaint.successfulExports.v2"
 
     /// The third save or export, then once more much later for anyone who kept the app.
     /// Three is after the app has plainly done the job it was downloaded for, and

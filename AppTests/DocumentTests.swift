@@ -924,6 +924,13 @@ struct RatingRequestTests {
         }
     }
 
+    @Test("A count reached under the windowless ask does not carry over")
+    func countStartsAfreshForTheWindowedAsk() {
+        // Under the old key a user past 3 would wait for save 25 before the ask that
+        // can actually show. Going back to it puts them back there.
+        #expect(RatingRequest.exportsKey != "com.joshlin.itspaint.successfulExports")
+    }
+
     @MainActor
     @Test("Every successful export advances the count by exactly one")
     func countAdvancesOncePerExport() throws {
