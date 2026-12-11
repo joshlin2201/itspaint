@@ -1101,7 +1101,7 @@ private struct ExportAccessory: View {
 ///
 /// It holds no timer of its own on purpose. Apple already throttles this prompt to three
 /// a year per user and silently drops the rest, so a second scheduler here would only be
-/// a thing to get wrong. Two chances, then it stops asking forever.
+/// a thing to get wrong. Two chances per counter key, then it stops asking forever.
 ///
 /// Outside the Mac App Store build it is a no-op: StoreKit has no receipt to work from in
 /// the DMG, and it shows nothing rather than failing. The app opens no socket either way,
@@ -1112,11 +1112,13 @@ enum RatingRequest {
     /// Namespaced, because this key outlives any one release and a bare
     /// `"exports"` in the shared domain is a collision waiting to happen.
     ///
-    /// `.v2` since 2026-12-11. Everyone who passed 3 under the old key did so while the
-    /// ask went through the windowless `SKStoreReviewController` call, and with 0
-    /// ratings on all seven storefronts nothing shows that one ever appeared. Kept, that
-    /// count meant the people who use the app most would not meet the window-based ask
-    /// until their 25th save. A fresh key gives them both chances through it.
+    /// `.v2` since 2026-12-11. Anyone who passed 3 under the old key before 0.25.0 was
+    /// asked through the windowless `SKStoreReviewController` call, and with 0 ratings on
+    /// all seven storefronts nothing shows that one ever appeared. Kept, that count meant
+    /// they would not meet the window-based ask until their 25th save, or never if
+    /// already past it. The cost: people first asked under 0.25.0 are asked once or
+    /// twice more, which Apple's limit of three a year still allows. The two groups
+    /// cannot be told apart from the count.
     static let exportsKey = "com.joshlin.itspaint.successfulExports.v2"
 
     /// The third save or export, then once more much later for anyone who kept the app.
