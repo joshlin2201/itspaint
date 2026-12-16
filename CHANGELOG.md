@@ -12,6 +12,9 @@ version may still carry breaking changes to the document format.
   decides when the app asks for a rating carried over from versions whose prompt had no
   window, so anyone past three saves there would not be asked until their 25th, or
   never if already past it. People already asked under 0.25.0 may be asked again.
+- **Closing an edited picture now counts towards the rating prompt.** Open, mark up and
+  close never presses Save, because the edit is autosaved, so that flow could never reach
+  the prompt. A count reached on close asks over the next window that opens.
 
 ## [0.25.0] — 2026-11-23
 

@@ -101,6 +101,12 @@ final class DrawingDocument: NSDocument {
     }
 
     override func close() {
+        // Open, mark up, close is Preview's flow, and with `autosavesInPlace` it never
+        // passes ⌘S: AppKit autosaves the edit and closes. `isDocumentEdited` reads false
+        // after that autosave, so the write itself is what marks the work as finished.
+        MainActor.assumeIsolated {
+            if autosavedSinceCounted { RatingRequest.recordSuccessfulExport() }
+        }
         // Otherwise a stale closure keeps writing into a closed document.
         ColourPanelController.shared.relinquish(owner: model.colourPanelOwner)
         if let clipboardObserver {
@@ -663,9 +669,16 @@ final class DrawingDocument: NSDocument {
         to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType
     ) throws {
         try super.writeSafely(to: url, ofType: typeName, for: saveOperation)
-        guard RatingRequest.counts(saveOperation) else { return }
-        MainActor.assumeIsolated { RatingRequest.recordSuccessfulExport() }
+        MainActor.assumeIsolated {
+            if saveOperation == .autosaveInPlaceOperation { autosavedSinceCounted = true }
+            guard RatingRequest.counts(saveOperation) else { return }
+            autosavedSinceCounted = false
+            RatingRequest.recordSuccessfulExport()
+        }
     }
+
+    /// An edit written by autosave and not yet counted, which `close()` counts once.
+    private var autosavedSinceCounted = false
 
     override func write(to url: URL, ofType typeName: String) throws {
         let snapshot = try makeWriteSnapshot()
@@ -1132,8 +1145,8 @@ enum RatingRequest {
     }
 
     /// Save, Save As and Save To are somebody finishing a piece of work. An
-    /// autosave is AppKit tidying up behind them — on close, mostly — and counting
-    /// it would ask people who never chose to keep anything.
+    /// autosave is not counted here, because it also runs on quit and on an edit
+    /// left open; the close that follows an edit is counted in `close()` instead.
     static func counts(_ saveOperation: NSDocument.SaveOperationType) -> Bool {
         switch saveOperation {
         case .saveOperation, .saveAsOperation, .saveToOperation: true
@@ -1146,14 +1159,28 @@ enum RatingRequest {
         let count = defaults.integer(forKey: exportsKey) + 1
         defaults.set(count, forKey: exportsKey)
         guard shouldAsk(afterExportCount: count) else { return }
+        defaults.set(true, forKey: pendingKey)
+        askIfPending(defaults: defaults)
+    }
+
+    /// Set when a count reaches a prompt point, cleared only once the ask is made. A
+    /// close that reaches it has no window left to ask over, so the ask waits for the
+    /// next document window to become key, in this launch or a later one.
+    static let pendingKey = "com.joshlin.itspaint.ratingAskPending"
+
+    @MainActor
+    static func askIfPending(defaults: UserDefaults = .standard) {
+        guard defaults.bool(forKey: pendingKey) else { return }
         // The save sheet is still dismissing on this turn of the run loop. Asking into
         // a window mid-animation is how the prompt silently never appears.
         // The windowless `SKStoreReviewController.requestReview()` is deprecated since
         // macOS 15; its replacement presents over a view controller, so ask over the
-        // window the work was just saved from.
+        // key window.
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(1))
-            guard let controller = NSApp.keyWindow?.contentViewController else { return }
+            guard defaults.bool(forKey: pendingKey),
+                  let controller = NSApp.keyWindow?.contentViewController else { return }
+            defaults.removeObject(forKey: pendingKey)
             AppStore.requestReview(in: controller)
         }
     }
