@@ -1013,8 +1013,11 @@ struct RatingRequestTests {
         edited.updateChangeCount(.changeDone)
         try await edited.autosave(withImplicitCancellability: false)
         #expect(defaults.integer(forKey: RatingRequest.exportsKey) == 41, "the autosave itself counted")
+        // With a window attached, AppKit runs `close()` a second time as it closes the
+        // window controllers, so this also checks the close is counted once, not twice.
+        edited.makeWindowControllers()
         edited.close()
-        #expect(defaults.integer(forKey: RatingRequest.exportsKey) == 42, "closing after the autosave did not count")
+        #expect(defaults.integer(forKey: RatingRequest.exportsKey) == 42, "closing after the autosave did not count exactly once")
 
         let clean = DrawingDocument()
         try await clean.save(to: url, ofType: "public.png", for: .saveAsOperation)
@@ -1029,13 +1032,11 @@ struct RatingRequestTests {
         // the flag that chance was spent silently; with it, the next key window asks.
         let defaults = UserDefaults.standard
         let count = defaults.object(forKey: RatingRequest.exportsKey)
-        let pending = defaults.object(forKey: RatingRequest.pendingKey)
-        // Restored before the delayed ask runs, so it finds nothing pending and asks nobody.
+        // Cleared before the delayed ask runs, so it finds nothing pending and asks nobody.
         defer {
             if let count { defaults.set(count, forKey: RatingRequest.exportsKey) }
             else { defaults.removeObject(forKey: RatingRequest.exportsKey) }
-            if let pending { defaults.set(pending, forKey: RatingRequest.pendingKey) }
-            else { defaults.removeObject(forKey: RatingRequest.pendingKey) }
+            defaults.removeObject(forKey: RatingRequest.pendingKey)
         }
         defaults.set(1, forKey: RatingRequest.exportsKey)
         defaults.removeObject(forKey: RatingRequest.pendingKey)

@@ -106,6 +106,9 @@ final class DrawingDocument: NSDocument {
         // after that autosave, so the write itself is what marks the work as finished.
         MainActor.assumeIsolated {
             if autosavedSinceCounted { RatingRequest.recordSuccessfulExport() }
+            // AppKit can run `close()` twice for one document: closing its window
+            // controllers calls it again.
+            autosavedSinceCounted = false
         }
         // Otherwise a stale closure keeps writing into a closed document.
         ColourPanelController.shared.relinquish(owner: model.colourPanelOwner)
