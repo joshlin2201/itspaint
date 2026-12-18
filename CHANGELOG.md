@@ -7,6 +7,8 @@ version may still carry breaking changes to the document format.
 
 ## [Unreleased]
 
+## [0.26.0] — 2026-12-18
+
 ### Fixed
 - **The rating prompt starts its count again.** The count of saves and exports that
   decides when the app asks for a rating carried over from versions whose prompt had no
@@ -1165,7 +1167,8 @@ First public beta.
   one would be a dependency this app does not have. AVIF covers the same need.
 - Text is pixels once committed; re-editing means undo and retype.
 
-[Unreleased]: https://github.com/joshlin2201/itspaint/compare/v0.25.0...HEAD
+[Unreleased]: https://github.com/joshlin2201/itspaint/compare/v0.26.0...HEAD
+[0.26.0]: https://github.com/joshlin2201/itspaint/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/joshlin2201/itspaint/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/joshlin2201/itspaint/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/joshlin2201/itspaint/compare/v0.22.0...v0.23.0
