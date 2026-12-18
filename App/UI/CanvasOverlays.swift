@@ -221,6 +221,12 @@ final class DocumentWindow: NSWindow {
 
     func addClickGuard(_ view: NSView) { clickGuards.add(view) }
 
+    /// A rating ask reached on close has no window to present over until this one.
+    override func becomeKey() {
+        super.becomeKey()
+        RatingRequest.askIfPending()
+    }
+
     /// The titlebar sends this with no sender. The green button and the Window
     /// menu send themselves, and always get through.
     override func performZoom(_ sender: Any?) {
