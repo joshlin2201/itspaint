@@ -1,6 +1,6 @@
 # Testing protocol
 
-639 tests cover the engine and the Mac app. This document explains what each
+659 tests cover the engine, demo artwork and Mac app. This document explains what each
 suite is for, how to write a test that will still be useful in a year, and the
 three failure modes that have already cost a day each.
 
@@ -33,9 +33,10 @@ again before it will build a tag.
 
 | Suite | Where | Covers |
 |---|---|---|
-| **Engine** (377) | `Packages/PaintKit/Tests/PaintKitTests/` | pixels, tools, selection, undo, codecs, transforms |
-| **Throughput** (9 of the engine tests; budgets in release) | `PerformanceTests.swift` | stamp / stroke / fill / preview / encode budgets |
-| **App** (253) | `AppTests/` | the model, the document, the menus, and what the canvas actually *draws* |
+| **Engine** (387) | `Packages/PaintKit/Tests/PaintKitTests/` | pixels, tools, selection, undo, codecs, transforms |
+| **Performance** (9 of the engine tests, Release only) | `PerformanceTests.swift` | stroke, preview, fill, image, paste and undo budgets |
+| **PaintDemo** (9) | `Packages/PaintKit/Tests/PaintDemoTests/` | sample images, transparency and command-line output |
+| **App** (263) | `AppTests/` | the model, the document, the menus, and what the canvas actually *draws* |
 
 Most coverage belongs in the **engine** suite: it needs no window, no app host
 and no main actor, and it runs in milliseconds. Only reach for the app suite when
@@ -118,25 +119,12 @@ breaks. They are cheap and they have all fired at least once:
 
 ## Throughput guards
 
-Six budgets in `PerformanceTests.swift`, deliberately generous: they exist to
-catch an order-of-magnitude regression — an O(canvas) operation sneaking into a
-per-event path — not to police microseconds. A tight bound fails on a loaded
-machine and teaches everyone to ignore the suite.
+The nine tests in `PerformanceTests.swift` run only in Release. Eight
+measure time and one checks undo storage. Their generous budgets catch
+large regressions, such as copying the whole canvas on every mouse move.
+Swift Testing includes these nine skipped tests in its Debug count.
 
-They **assert only in release builds**:
-
-```swift
-#if DEBUG
-let performanceBudgetsApply = false
-#else
-let performanceBudgetsApply = true
-#endif
-```
-
-Unoptimised, this engine runs 40–140× slower; a debug timing measures the Swift
-compiler, not the algorithm. The six throughput tests run in both builds, but
-their time budgets apply only in release. If you touch anything in `Raster`,
-`Bitmap` or the stroke path, run the release suite.
+Run the release suite after changing `Raster`, `Bitmap` or the stroke path.
 
 ---
 
@@ -176,7 +164,7 @@ report in `~/Library/Logs/DiagnosticReports/`.
 `CanvasRenderingTests` renders the real `CanvasNSView` offscreen with
 `cacheDisplay(in:to:)` and inspects the resulting pixels — floating content
 composited in the right place, resize handles drawn (and *not* drawn on content
-too small to hold them), the marquee, zoom scaling.
+too small to hold them), the marquee, zoom scaling and the loupe at four zoom levels.
 
 The one trap: `bitmapImageRepForCachingDisplay` renders at the display's backing
 scale, so on a retina machine the result is 2× the view's point size. Sampling it

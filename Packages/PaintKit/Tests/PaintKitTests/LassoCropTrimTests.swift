@@ -630,3 +630,155 @@ struct FreeformSolverTests {
         }
     }
 }
+
+@Suite("Exact transforms of selected pixels")
+struct SelectionTransformTests {
+    private func select(_ box: PixelRect, in engine: PaintEngine) {
+        engine.settings.tool = .select
+        engine.beginStroke(at: PixelPoint(x: box.minX, y: box.minY))
+        engine.endStroke(at: PixelPoint(x: box.maxX - 1, y: box.maxY - 1))
+    }
+
+    @Test("Flips preserve every alpha byte and leave the rest of the page alone")
+    func flip() throws {
+        var page = Bitmap(width: 12, height: 9, fill: .white)
+        let box = PixelRect(x: 2, y: 3, width: 3, height: 2)
+        let ink = RGBA8(r: 120, g: 32, b: 8, a: 128)
+        page.restore([.clear, ink, .black, ink, .white, .clear], to: box)
+        let engine = PaintEngine(canvas: page)
+        select(box, in: engine)
+        #expect(engine.transform(.flipHorizontal) == box)
+        var expected = page
+        expected.restore([.black, ink, .clear, .clear, .white, ink], to: box)
+        #expect(engine.canvas == expected)
+        #expect(engine.undoStack.byteCount == 2 * box.area * 4, "the edit captured the whole page")
+        engine.transform(.flipHorizontal)
+        #expect(engine.canvas == page)
+        engine.transform(.flipVertical)
+        #expect(engine.selectedContent()?.pixels == [ink, .white, .clear, .clear, ink, .black])
+        engine.transform(.rotate(.half))
+        #expect(engine.canvas == expected)
+    }
+
+    @Test("A quarter turn moves the mask and Undo and Redo follow it")
+    func turnMask() throws {
+        var page = Bitmap(width: 14, height: 12, fill: .white)
+        let box = PixelRect(x: 4, y: 4, width: 4, height: 2)
+        page.restore([.black, .black, .black, .black, .black, .white, .white, .white], to: box)
+        let engine = PaintEngine(canvas: page)
+        engine.selectInstantAlpha(at: PixelPoint(x: 4, y: 4))
+        let before = try #require(engine.selection)
+        let target = PixelRect(x: 5, y: 3, width: 2, height: 4)
+        #expect(engine.transform(.rotate(.clockwise90)) == box.union(target))
+        let after = try #require(engine.selection)
+        #expect(after.bounds == target)
+        #expect(after.mask == [255, 255, 0, 255, 0, 255, 0, 255])
+        var expected = page
+        expected.fill(before, with: .clear)
+        expected.fill(after, with: .black)
+        #expect(engine.canvas == expected, "a ghost of the source or a damaged mask hole")
+        #expect(engine.undoStack.undoCount == 1)
+        #expect(engine.undoStack.undoActionName == "Rotate 90° right")
+        engine.undo()
+        #expect(engine.canvas == page && engine.selection == before)
+        engine.redo()
+        #expect(engine.canvas == expected && engine.selection == after)
+    }
+
+    @Test("Odd by even turns do not drift, and edge turns preserve the entire region")
+    func quarterTurns() {
+        let box = PixelRect(x: 4, y: 3, width: 5, height: 2)
+        var page = Bitmap(width: 15, height: 10, fill: .clear)
+        page.fill(box, with: .black)
+        let engine = PaintEngine(canvas: page)
+        select(box, in: engine)
+        for _ in 0..<4 { engine.transform(.rotate(.counterClockwise90)) }
+        #expect(engine.selectionBounds == box && engine.canvas == page)
+        engine.deselect()
+        let edge = PixelRect(x: 0, y: 0, width: 6, height: 2)
+        select(edge, in: engine)
+        engine.transform(.rotate(.clockwise90))
+        #expect(engine.selectionBounds == PixelRect(x: 2, y: 0, width: 2, height: 6))
+        #expect(engine.canvas.bounds == page.bounds)
+        engine.deselect()
+        engine.selectAll()
+        let count = engine.undoStack.undoCount
+        #expect(engine.transform(.rotate(.clockwise90)) == nil)
+        #expect(engine.undoStack.undoCount == count && engine.selectionBounds == page.bounds)
+    }
+
+    @Test("A lasso redraws the transformed outline instead of the old trace")
+    func turnLasso() throws {
+        let engine = PaintEngine(width: 40, height: 40)
+        engine.settings.tool = .select
+        engine.settings.selectionKind = .lasso
+        engine.beginStroke(at: PixelPoint(x: 3, y: 3))
+        engine.continueStroke(to: PixelPoint(x: 22, y: 3))
+        engine.endStroke(at: PixelPoint(x: 3, y: 22))
+        let before = try #require(engine.selection)
+        #expect(!engine.lassoPath.isEmpty)
+        engine.transform(.flipHorizontal)
+        let after = try #require(engine.selection)
+        #expect(engine.lassoPath.isEmpty)
+        #expect(after.contains(PixelPoint(x: 20, y: 14)))
+        #expect(!after.contains(PixelPoint(x: 4, y: 14)))
+        #expect(engine.canvas.pixel(at: PixelPoint(x: 4, y: 14)) == .clear)
+        engine.undo()
+        #expect(engine.selection == before)
+    }
+
+    @Test("A flipped paste stays above text on placement, even when the canvas grows",
+          arguments: [0, -10])
+    func pasteOverText(x: Int) throws {
+        let engine = PaintEngine(width: 240, height: 80)
+        let runs = [TextRun(text: "Title", style: .init(pointSize: 16, colour: .black))]
+        let label = TextObject(frame: PixelRect(x: 5, y: 5, width: 80, height: 38), runs: runs)
+        let other = TextObject(frame: PixelRect(x: 140, y: 5, width: 80, height: 38), runs: runs)
+        engine.reset(to: engine.canvas, textObjects: [label, other])
+        let original = engine.renderedCanvas()
+        // The clear half overlaps the second label after flipping.
+        var paste = Bitmap(width: 240, height: 50, fill: .clear)
+        Raster.fillRect(PixelRect(x: 120, y: 0, width: 120, height: 50), colour: .white, into: &paste)
+        engine.paste(paste)
+        engine.moveFloating(to: PixelPoint(x: x, y: 0))
+        engine.transform(.flipHorizontal)
+        let result = engine.renderedCanvas()
+        #expect(result.width == 240 - x)
+        #expect(result.extract(PixelRect(x: 0, y: 0, width: 120, height: 50)).pixels.allSatisfy { $0 == .white })
+        #expect(engine.textObjects.map(\.id) == [other.id])
+        engine.undo()
+        #expect(engine.textObjects == [label, other] && engine.renderedCanvas() == original)
+        engine.redo()
+        #expect(engine.textObjects.map(\.id) == [other.id] && engine.renderedCanvas() == result)
+    }
+
+    @Test("Text in the gap between selected islands stays editable")
+    func gapText() {
+        let engine = PaintEngine(width: 220, height: 80)
+        let label = TextObject(frame: PixelRect(x: 65, y: 10, width: 90, height: 40),
+                               runs: [TextRun(text: "Title", style: .init(pointSize: 16, colour: .black))])
+        engine.reset(to: engine.canvas, textObjects: [label])
+        select(PixelRect(x: 5, y: 5, width: 40, height: 50), in: engine)
+        engine.beginStroke(at: PixelPoint(x: 175, y: 5), selectionOperation: .add)
+        engine.endStroke(at: PixelPoint(x: 214, y: 54))
+        engine.transform(.flipHorizontal)
+        #expect(engine.textObjects == [label])
+        #expect(engine.canvas.pixels.allSatisfy { $0 == .white })
+    }
+
+    @Test("A local transform bakes only the text it touches and Undo restores it")
+    func text() {
+        let engine = PaintEngine(width: 240, height: 80)
+        let runs = [TextRun(text: "Test", style: .init(pointSize: 16, colour: .black))]
+        let label = TextObject(frame: PixelRect(x: 5, y: 5, width: 80, height: 38), runs: runs)
+        let other = TextObject(frame: PixelRect(x: 140, y: 5, width: 80, height: 38), runs: runs)
+        engine.reset(to: engine.canvas, textObjects: [label, other])
+        select(label.frame, in: engine)
+        let original = engine.renderedCanvas()
+        engine.transform(.flipVertical)
+        #expect(engine.textObjects == [other])
+        #expect(engine.renderedCanvas() != original)
+        engine.undo()
+        #expect(engine.textObjects == [label, other] && engine.renderedCanvas() == original)
+    }
+}

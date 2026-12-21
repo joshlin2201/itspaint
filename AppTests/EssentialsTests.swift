@@ -195,8 +195,7 @@ struct EssentialsTests {
         #expect(names.count == recorded, "\(recorded) edits, \(names.count) actions")
     }
 
-    /// Rotate builds the new canvas from `canvas`, and `replaceCanvas` drops a
-    /// float, so a paste still floating has to be written down first.
+    /// A transform still places the paste, but the page behind it stays put.
     @Test("Rotate keeps a paste that was still floating")
     func rotateKeepsFloatingPaste() {
         let model = EditorModel(canvas: Bitmap(width: 60, height: 40, fill: .white))
@@ -207,6 +206,34 @@ struct EssentialsTests {
 
         #expect(model.floating == nil)
         #expect(model.canvas.pixels.contains(.black), "the paste was dropped")
+    }
+
+    @Test("Rotate places just the paste in one named step")
+    func rotatePasteOnly() {
+        var page = Bitmap(width: 60, height: 40)
+        page.setPixel(.black, at: .zero)
+        let model = EditorModel(canvas: page)
+        let paste = Bitmap(width: 10, height: 6, fill: .black)
+        model.noteChange(model.engine.paste(paste))
+        var names: [String] = []
+        model.onEditCommitted = { names.append($0) }
+        model.rotate(.clockwise90)
+        var expected = page
+        expected.fill(PixelRect(x: 27, y: 15, width: 6, height: 10), with: .black)
+        #expect(model.canvas == expected)
+        #expect(names == ["Rotate 90° right"])
+        model.undo()
+        #expect(model.canvas == page)
+    }
+
+    @Test("A selection too tall to turn stays selected and the page is unchanged")
+    func oversizedTurn() {
+        let model = EditorModel(canvas: Bitmap(width: 20, height: 60))
+        select(model, .zero, PixelPoint(x: 2, y: 40))
+        let original = model.selection
+        model.rotate(.counterClockwise90)
+        #expect(model.presentedError != nil && !model.canUndo)
+        #expect(model.selection == original && model.canvasSize.height == 60)
     }
 
     @Test("Undo and redo walk the full history in both directions")
@@ -464,6 +491,35 @@ struct MenuBarTests {
         }
         #expect(appMenu(installedFromStore: false).contains("Check for Updates…"))
         #expect(!appMenu(installedFromStore: true).contains("Check for Updates…"))
+    }
+
+    @Test("The Image menu distinguishes selection turns from whole-image rotation")
+    func transformScope() throws {
+        let menu = MainMenuBuilder.build().items.first { $0.submenu?.title == "Image" }?.submenu
+        let right = try #require(menu?.item(withTitle: "Rotate 90° Right"))
+        let free = try #require(menu?.item(withTitle: "Rotate…"))
+        let document = DrawingDocument()
+        defer { document.close() }
+        document.selectAll(nil)
+        #expect(document.validateMenuItem(right) && right.title == "Rotate Selection 90° Right")
+        #expect(document.validateMenuItem(free) && free.title == "Rotate Entire Image…")
+        document.deselect(nil)
+        #expect(document.validateMenuItem(right) && right.title == "Rotate 90° Right")
+        #expect(!document.isDocumentEdited)
+    }
+
+    @Test("Loupe is a per-window view setting with a live checkmark")
+    func loupeCommand() throws {
+        let menu = MainMenuBuilder.build().items.first { $0.submenu?.title == "View" }?.submenu
+        let item = try #require(menu?.item(withTitle: "Loupe"))
+        let document = DrawingDocument()
+        defer { document.close() }
+        #expect(item.action == #selector(DrawingDocument.toggleLoupe(_:)))
+        #expect(item.keyEquivalent == "l" && item.keyEquivalentModifierMask == .command)
+        #expect(document.validateMenuItem(item) && item.state == .off)
+        document.toggleLoupe(item)
+        #expect(document.validateMenuItem(item) && item.state == .on)
+        #expect(!document.isDocumentEdited && !document.model.canUndo)
     }
 
     @Test("No two menu items share a shortcut")

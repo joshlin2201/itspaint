@@ -298,6 +298,7 @@ final class EditorModel {
     /// what makes floating panels annoying.
     var isOptionsExpanded: Bool = true
 
+    var showsLoupe = false
     var showsGrid: Bool = false
     /// Alignment-grid spacing in pixels, 0 for off. Mirrors `settings.snapGrid`.
     ///
@@ -615,11 +616,21 @@ final class EditorModel {
 
     // MARK: - Selection and clipboard
 
+    /// A marquee is only an overlay. A gesture that lifted or placed pixels,
+    /// or is moving a paste that will be saved, still changes the document.
+    func noteSelectionChange(_ dirty: PixelRect) {
+        if engine.floating != nil || engine.undoStack.recordedCount != lastKnownRecordedCount {
+            noteChange(dirty)
+        } else {
+            noteVisualChange(dirty)
+        }
+    }
+
     func selectAll() {
         guard finishTextEditing() else { return }
         engine.selectAll()
         tool = .select
-        noteChange(engine.canvas.bounds)
+        noteSelectionChange(engine.canvas.bounds)
     }
 
     func selectFromAlpha() {
@@ -627,10 +638,10 @@ final class EditorModel {
         landPendingWork()
         let dirty = engine.selectFromAlpha()
         if engine.hasSelection { tool = .select }
-        noteVisualChange(dirty)
+        noteSelectionChange(dirty)
     }
 
-    func deselect() { noteChange(engine.deselect()) }
+    func deselect() { noteSelectionChange(engine.deselect()) }
 
     func deleteSelection() {
         guard finishTextEditing() else { return }; noteChange(engine.deleteSelection()) }
@@ -758,7 +769,7 @@ final class EditorModel {
         syncFromEngine()
     }
 
-    func invertSelection() { noteChange(engine.invertSelection()) }
+    func invertSelection() { noteSelectionChange(engine.invertSelection()) }
 
     /// True while something pasted or lifted is still floating, so the chrome
     /// can offer what to do with it.
@@ -978,22 +989,21 @@ final class EditorModel {
     func invertColours() {
         guard finishTextEditing() else { return }; noteChange(engine.invertColours()) }
 
-    func flipHorizontally() {
-        guard finishTextEditing() else { return }
-        landPendingWork()
-        replace(ImageTransform.flippedHorizontally(canvas), named: "Flip horizontal")
-    }
+    func flipHorizontally() { transform(.flipHorizontal) }
+    func flipVertically() { transform(.flipVertical) }
+    func rotate(_ rotation: ImageTransform.Rotation) { transform(.rotate(rotation)) }
 
-    func flipVertically() {
-        guard finishTextEditing() else { return }
-        landPendingWork()
-        replace(ImageTransform.flippedVertically(canvas), named: "Flip vertical")
-    }
-
-    func rotate(_ rotation: ImageTransform.Rotation) {
-        guard finishTextEditing() else { return }
-        landPendingWork()
-        replace(ImageTransform.rotated(canvas, by: rotation), named: rotation.displayName)
+    private func transform(_ operation: ImageTransform.Exact) {
+        guard !engine.isDrawing, finishTextEditing() else { return }
+        landPendingShape()
+        guard let dirty = engine.transform(operation) else {
+            present(
+                message: "The rotated selection won’t fit on this canvas.",
+                recovery: "Select a smaller area, enlarge the canvas, or deselect to rotate the whole image."
+            )
+            return
+        }
+        noteChange(dirty)
     }
 
     /// Straighten by an arbitrary angle, filling the exposed corners with the

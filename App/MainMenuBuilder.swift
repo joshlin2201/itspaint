@@ -1,6 +1,20 @@
 import AppKit
 import PaintKit
 
+extension ImageTransform.Exact {
+    /// The two Image menus should say which pixels the command will move.
+    func menuTitle(hasSelection: Bool) -> String {
+        let rotate = hasSelection ? "Rotate Selection" : "Rotate"
+        return switch self {
+        case .flipHorizontal: hasSelection ? "Flip Selection Horizontally" : "Flip Horizontal"
+        case .flipVertical: hasSelection ? "Flip Selection Vertically" : "Flip Vertical"
+        case .rotate(.clockwise90): "\(rotate) 90° Right"
+        case .rotate(.counterClockwise90): "\(rotate) 90° Left"
+        case .rotate(.half): "\(rotate) 180°"
+        }
+    }
+}
+
 /// Builds the main menu.
 ///
 /// Every command lives here, in one readable list, with its shortcut next to
@@ -166,6 +180,7 @@ enum MainMenuBuilder {
         add(to: menu, "Actual Size", #selector(AppCommands.zoomActual(_:)), "0")
         add(to: menu, "Zoom to Fit", #selector(AppCommands.zoomToFit(_:)), "9")
         menu.addItem(.separator())
+        add(to: menu, "Loupe", #selector(AppCommands.toggleLoupe(_:)), "l")
         add(to: menu, "Show Pixel Grid", #selector(AppCommands.togglePixelGrid(_:)), "'")
 
         // Snapping is a drag modifier, not a tool, so it lives beside the other
@@ -210,12 +225,15 @@ enum MainMenuBuilder {
         // one of a colliding pair silently never fires.
         add(to: menu, "Image Size…", #selector(AppCommands.showSizeSheet(_:)), "r")
         menu.addItem(.separator())
-        add(to: menu, "Flip Horizontal", #selector(AppCommands.flipHorizontal(_:)), "")
-        add(to: menu, "Flip Vertical", #selector(AppCommands.flipVertical(_:)), "")
+        func exact(_ operation: ImageTransform.Exact, _ action: Selector, _ key: String = "") {
+            add(to: menu, operation.menuTitle(hasSelection: false), action, key).representedObject = operation
+        }
+        exact(.flipHorizontal, #selector(AppCommands.flipHorizontal(_:)))
+        exact(.flipVertical, #selector(AppCommands.flipVertical(_:)))
         menu.addItem(.separator())
-        add(to: menu, "Rotate 90° Right", #selector(AppCommands.rotateRight(_:)), "]")
-        add(to: menu, "Rotate 90° Left", #selector(AppCommands.rotateLeft(_:)), "[")
-        add(to: menu, "Rotate 180°", #selector(AppCommands.rotateHalf(_:)), "")
+        exact(.rotate(.clockwise90), #selector(AppCommands.rotateRight(_:)), "]")
+        exact(.rotate(.counterClockwise90), #selector(AppCommands.rotateLeft(_:)), "[")
+        exact(.rotate(.half), #selector(AppCommands.rotateHalf(_:)))
         // Quarter turns are exact and need no dialog; any other angle resamples
         // and grows the canvas, so it gets a sheet with a size preview.
         add(to: menu, "Rotate…", #selector(AppCommands.showRotateSheet(_:)), "")
@@ -228,9 +246,8 @@ enum MainMenuBuilder {
             .keyEquivalentModifierMask = [.command, .shift]
         menu.addItem(.separator())
         // In Image rather than in the Select tool's options: it takes no
-        // selection, asks nothing, and acts on the whole picture — which is what
-        // every other item in this menu does. Instant Alpha keeps the version
-        // you steer by hand.
+        // selection, asks nothing, and acts on the whole picture.
+        // Instant Alpha keeps the version you steer by hand.
         add(to: menu, "Remove Background", #selector(AppCommands.removeBackground(_:)), "")
 
         item.submenu = menu
@@ -443,6 +460,7 @@ enum MainMenuBuilder {
     func zoomIn(_ sender: Any?)
     func zoomOut(_ sender: Any?)
     func zoomActual(_ sender: Any?)
+    func toggleLoupe(_ sender: Any?)
     func togglePixelGrid(_ sender: Any?)
     func toggleSnapToGrid(_ sender: Any?)
     func setSnapGrid(_ sender: Any?)

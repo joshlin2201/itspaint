@@ -63,23 +63,39 @@ if [[ "$MODE" == "validate" && "$UPLOAD" == "true" ]]; then
   exit 2
 fi
 
-# CODE_SIGN_IDENTITY has to be overridden explicitly: project.yml pins it to "-"
-# for local builds, and that pin outranks CODE_SIGN_STYLE=Automatic, so without
-# this the archive signs ad-hoc and exportArchive fails with the thoroughly
-# unhelpful "No Team Found in Archive".
-#
-# It has to be "Apple Development", not "Apple Distribution". Automatic signing
-# archives with the development identity and exportArchive re-signs for
-# distribution; naming the distribution identity here is the "conflicting
-# provisioning settings" error instead.
-SIGNING=(
-  CODE_SIGN_STYLE=Automatic
-  DEVELOPMENT_TEAM="$TEAM"
-  CODE_SIGN_IDENTITY="Apple Development"
-  PROVISIONING_PROFILE_SPECIFIER=
-)
+# Use the same distribution pair and profile for the archive and export on
+# the hosted runner. It has no Xcode account to supply a development identity.
+PROFILE_NAME="ItsPaint Mac App Store"
 if [[ "$MODE" == "validate" ]]; then
   SIGNING=(CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= CODE_SIGN_IDENTITY=-)
+else
+  APP_ID_NAME="3rd Party Mac Developer Application: "
+  INSTALLER_NAME="3rd Party Mac Developer Installer: "
+  APP_CERT="$(security find-identity -v | sed -n "s/.*\"\(${APP_ID_NAME}[^\"]*\)\".*/\1/p" | head -1)"
+  INSTALLER_CERT="$(security find-identity -v | sed -n "s/.*\"\(${INSTALLER_NAME}[^\"]*\)\".*/\1/p" | head -1)"
+
+  if [[ "${GITHUB_ACTIONS:-false}" == "true" ]]; then
+    if [[ -z "$APP_CERT" || -z "$INSTALLER_CERT" ]]; then
+      echo "Both Mac App Store distribution identities are required on the runner." >&2
+      exit 1
+    fi
+    SIGNING=(
+      CODE_SIGN_STYLE=Manual
+      DEVELOPMENT_TEAM="$TEAM"
+      CODE_SIGN_IDENTITY="$APP_CERT"
+      PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME"
+    )
+    EXTRA=()
+  else
+    # Local automatic signing needs a development identity for the archive.
+    # Override the ad-hoc identity pinned by project.yml.
+    SIGNING=(
+      CODE_SIGN_STYLE=Automatic
+      DEVELOPMENT_TEAM="$TEAM"
+      CODE_SIGN_IDENTITY="Apple Development"
+      PROVISIONING_PROFILE_SPECIFIER=
+    )
+  fi
 fi
 
 # A build number the caller can raise without moving a tag.
@@ -129,28 +145,14 @@ fi
 # Assert the archive carries a real team identity. Everything above passes on an
 # ad-hoc archive too, and an ad-hoc archive cannot be exported — better to say
 # so here than to read "No Team Found in Archive" from exportArchive. The
-# distribution identity is applied by the export below, not here.
+# export still needs both the application and installer identities.
 SIGNATURE="$(codesign -dv --verbose=4 "$APP" 2>&1)"
 if [[ "$SIGNATURE" == *"Signature=adhoc"* || "$SIGNATURE" != *"TeamIdentifier=$TEAM"* ]]; then
   echo "Archive is not signed by team $TEAM. Got:" >&2
   echo "$SIGNATURE" | grep -E 'Authority|Signature|TeamIdentifier' >&2
   exit 1
 fi
-echo "Archive signed by team $TEAM; the export re-signs it for distribution."
-
-# Manual signing when the distribution identities are in the keychain.
-#
-# Automatic signing asks Xcode's account for anything it is missing, and on a
-# machine where Xcode has never been signed in that is every certificate: the
-# export fails with `No signing certificate "Mac App Distribution" found` and
-# `No Accounts`, after a successful archive, which reads like a build problem
-# and is an account problem. Naming the identities and the profile needs no
-# account at all. Both certificates can be created from the App Store Connect
-# API with nothing but openssl — see docs/APP_STORE.md.
-APP_ID_NAME="3rd Party Mac Developer Application: "
-INSTALLER_NAME="3rd Party Mac Developer Installer: "
-APP_CERT="$(security find-identity -v | sed -n "s/.*\"\(${APP_ID_NAME}[^\"]*\)\".*/\1/p" | head -1)"
-INSTALLER_CERT="$(security find-identity -v | sed -n "s/.*\"\(${INSTALLER_NAME}[^\"]*\)\".*/\1/p" | head -1)"
+echo "Archive signed by team $TEAM."
 
 {
   cat <<'PLIST'
@@ -169,7 +171,7 @@ PLIST
     printf '\t<key>signingStyle</key>\n\t<string>manual</string>\n'
     printf '\t<key>signingCertificate</key>\n\t<string>%s</string>\n' "$APP_CERT"
     printf '\t<key>installerSigningCertificate</key>\n\t<string>%s</string>\n' "$INSTALLER_CERT"
-    printf '\t<key>provisioningProfiles</key>\n\t<dict>\n\t\t<key>com.joshlin.itspaint</key>\n\t\t<string>ItsPaint Mac App Store</string>\n\t</dict>\n'
+    printf '\t<key>provisioningProfiles</key>\n\t<dict>\n\t\t<key>com.joshlin.itspaint</key>\n\t\t<string>%s</string>\n\t</dict>\n' "$PROFILE_NAME"
   else
     echo "No Mac distribution identities in the keychain; falling back to automatic signing, which needs Xcode signed in." >&2
   fi

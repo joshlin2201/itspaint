@@ -12,6 +12,18 @@ public final class PaintEngine {
         case replace
         case add
         case subtract
+        case intersect
+
+        func combining(_ current: Selection?, with incoming: Selection?) -> Selection? {
+            guard let current else { return self == .add || self == .replace ? incoming : nil }
+            guard let incoming else { return self == .add || self == .subtract ? current : nil }
+            switch self {
+            case .replace: return incoming
+            case .add: return current.union(incoming)
+            case .subtract: return current.subtracting(incoming)
+            case .intersect: return current.intersection(incoming)
+            }
+        }
     }
 
     // MARK: - State
@@ -57,6 +69,20 @@ public final class PaintEngine {
     /// rather than hundreds of times.
     private var activeBrush: Brush = .pencil
 
+    /// Keep the starting outline visible, combining once on release instead
+    /// of rebuilding a potentially page-sized mask on every mouse move.
+    private struct SelectionDrag {
+        let base: Selection?
+        let operation: SelectionOperation
+    }
+
+    public var selectionBase: Selection? {
+        switch gesture {
+        case let .region(_, _, drag), let .lasso(_, drag): drag.base
+        default: nil
+        }
+    }
+
     private enum Gesture {
         case idle
         /// Continuously committed stroke (pencil, brush, eraser).
@@ -75,9 +101,9 @@ public final class PaintEngine {
         /// Live-previewed shape or redaction, committed on release.
         case shape(before: Bitmap, origin: PixelPoint, dirty: PixelRect, button: PointerButton)
         /// Dragging out a rectangular marquee.
-        case region(origin: PixelPoint, current: PixelPoint)
+        case region(origin: PixelPoint, current: PixelPoint, drag: SelectionDrag)
         /// Tracing a freeform outline.
-        case lasso(points: [PixelPoint])
+        case lasso(points: [PixelPoint], drag: SelectionDrag)
         /// Dragging floating content around.
         case moveFloating(grab: PixelPoint, startOrigin: PixelPoint)
         /// Dragging one of the floating content's resize handles.
@@ -88,7 +114,7 @@ public final class PaintEngine {
         case bend(before: Bitmap, a: PixelPoint, b: PixelPoint, dirty: PixelRect, button: PointerButton)
         /// A press inside an Instant Alpha selection, before it is known whether
         /// this is a click (re-select here) or a drag (move what is selected).
-        case pointSelectPending(origin: PixelPoint, operation: SelectionOperation)
+        case pointSelectPending(origin: PixelPoint)
     }
 
     /// How far the pointer must travel before a press inside a point-select
@@ -121,7 +147,7 @@ public final class PaintEngine {
     /// An elliptical selection's mask is rebuilt from this on every move, and the
     /// view draws the ellipse from it too instead of tracing that mask each time.
     public var marqueeBox: PixelRect? {
-        guard case let .region(origin, current) = gesture else { return nil }
+        guard case let .region(origin, current, _) = gesture else { return nil }
         return PixelRect(corners: origin, current)
     }
 
@@ -294,14 +320,14 @@ public final class PaintEngine {
         // common complaint by far. So neither: a press waits, a drag past
         // `dragSlop` lifts and moves, a click in place re-selects.
 
-        if settings.tool == .select, settings.selectionKind.isPointSelect,
+        if settings.tool == .select, settings.selectionKind.isPointSelect, selectionOperation == .replace,
            let current = selection, current.contains(point)
         {
-            gesture = .pointSelectPending(origin: point, operation: selectionOperation)
+            gesture = .pointSelectPending(origin: point)
             return .empty
         }
 
-        if settings.tool == .select, !settings.selectionKind.isPointSelect,
+        if settings.tool == .select, !settings.selectionKind.isPointSelect, selectionOperation == .replace,
            let current = selection, current.contains(point)
         {
             let lifted = cutSelection()
@@ -367,15 +393,18 @@ public final class PaintEngine {
 
         if tool.isRegionDrag {
             let previous = selectionOverlayRect()
+            let drag = SelectionDrag(base: selectionOperation == .replace ? nil : selection,
+                                     operation: selectionOperation)
             selection = nil
+            lassoPath = []
             if tool == .pixelate || tool == .spotlight {
                 let prepared = prepareTextForRasterGesture()
                 gesture = .shape(before: canvas, origin: snapped(point), dirty: .empty, button: button)
                 return dirty.union(previous).union(prepared)
             } else if settings.selectionKind.isFreeform {
-                gesture = .lasso(points: [point])
+                gesture = .lasso(points: [point], drag: drag)
             } else {
-                gesture = .region(origin: snapped(point), current: snapped(point))
+                gesture = .region(origin: snapped(point), current: snapped(point), drag: drag)
             }
             return dirty.union(previous)
         }
@@ -545,10 +574,11 @@ public final class PaintEngine {
             gesture = .shape(before: before, origin: origin, dirty: drawn, button: button)
             return previousDirty.union(drawn)
 
-        case let .region(origin, _):
+        case let .region(origin, _, drag):
             let previous = selectionOverlayRect()
-            let end = snappedEnd(constrained ? constrain(origin, to: point) : point, from: origin)
-            gesture = .region(origin: origin, current: end)
+            let square = constrained && drag.operation == .replace
+            let end = snappedEnd(square ? constrain(origin, to: point) : point, from: origin)
+            gesture = .region(origin: origin, current: end, drag: drag)
             let box = PixelRect(corners: origin, end)
             let region = box.intersection(canvas.bounds)
             // An elliptical marquee is the same drag with a mask on it.
@@ -558,14 +588,14 @@ public final class PaintEngine {
             activeRegionSize = (region.width, region.height)
             return previous.union(selectionOverlayRect())
 
-        case let .lasso(points):
+        case let .lasso(points, drag):
             // Only record a point when it actually moves, so a slow drag does
             // not build a path of thousands of duplicates.
             guard points.last != point else { return .empty }
             let previous = selectionOverlayRect()
             var updated = points
             updated.append(point)
-            gesture = .lasso(points: updated)
+            gesture = .lasso(points: updated, drag: drag)
             lassoPath = updated
             if let live = Selection(freeform: updated, clippedTo: canvas.bounds) {
                 selection = live
@@ -587,13 +617,12 @@ public final class PaintEngine {
             gesture = .bend(before: before, a: a, b: b, dirty: drawn, button: button)
             return previousDirty.union(drawn)
 
-        case let .pointSelectPending(origin, operation):
+        case let .pointSelectPending(origin):
             guard abs(point.x - origin.x) > Self.dragSlop
                     || abs(point.y - origin.y) > Self.dragSlop
             else { return .empty }
             // Past the slop: this is a move. Lift the selection exactly as the
             // marquee kinds do, then hand the rest of the drag to moveFloating.
-            _ = operation
             let lifted = cutSelection()
             guard let floating else { gesture = .idle; return lifted }
             gesture = .moveFloating(grab: origin, startOrigin: floating.origin)
@@ -692,34 +721,22 @@ public final class PaintEngine {
             recordRasterGesture(name: "Curve", before: before, dirty: dirty)
             return refreshed.union(dirty)
 
-        case .region:
-            gesture = .idle
-            activeRegionSize = nil
-            // A click with no drag clears the marquee rather than leaving a
-            // 1px selection nobody asked for.
-            if let current = selection, current.bounds.width <= 1, current.bounds.height <= 1 {
-                let previous = selectionOverlayRect()
-                selection = nil
-                return refreshed.union(previous)
-            }
-            return refreshed
+        case let .region(_, _, drag):
+            // A click clears an ordinary marquee. A modifier-click without a
+            // drag leaves the existing area alone.
+            let incoming = selection.flatMap { $0.bounds.area > 1 ? $0 : nil }
+            return refreshed.union(finishSelection(drag, incoming: incoming))
 
-        case let .lasso(points):
-            gesture = .idle
-            activeRegionSize = nil
-            let previous = selectionOverlayRect()
-            // A traced outline is closed automatically — nobody lands exactly
-            // back on their own start pixel, and refusing to close would make
-            // the tool feel broken rather than precise.
-            selection = Selection(freeform: points, clippedTo: canvas.bounds)
-            lassoPath = selection == nil ? [] : points
-            return refreshed.union(previous).union(selectionOverlayRect())
+        case let .lasso(points, drag):
+            let incoming = Selection(freeform: points, clippedTo: canvas.bounds)
+            lassoPath = drag.base == nil && incoming != nil ? points : []
+            return refreshed.union(finishSelection(drag, incoming: incoming))
 
-        case let .pointSelectPending(origin, operation):
+        case let .pointSelectPending(origin):
             // The pointer never left the slop, so this was a click: select at
             // the point pressed, which is what Instant Alpha has always done.
             gesture = .idle
-            return refreshed.union(selectInstantAlpha(at: origin, operation: operation))
+            return refreshed.union(selectInstantAlpha(at: origin))
 
         case .moveFloating, .resizeFloating:
             gesture = .idle
@@ -785,13 +802,9 @@ public final class PaintEngine {
             }
             return dirty.union(restoreRasterGestureText())
 
-        case .region, .lasso:
-            gesture = .idle
-            activeRegionSize = nil
+        case let .region(_, _, drag), let .lasso(_, drag):
             lassoPath = []
-            let previous = selectionOverlayRect()
-            selection = nil
-            return previous
+            return finishSelection(drag, incoming: nil)
 
         case .moveFloating, .resizeFloating:
             gesture = .idle
@@ -818,7 +831,7 @@ public final class PaintEngine {
             tolerance: settings.selectionTolerance,
             in: renderedCanvas()
         )
-        selection = combinedSelection(with: incoming, operation: operation)
+        selection = operation.combining(selection, with: incoming)
         lassoPath = []
         gesture = .idle
         activeRegionSize = nil
@@ -826,50 +839,15 @@ public final class PaintEngine {
         return dirty
     }
 
-    /// Combine a new colour region with the current selection.
-    ///
-    /// Shift-add and Option-subtract avoid Preview's repeat-delete loop while
-    /// keeping one selection mask as the currency for every downstream action.
-    private func combinedSelection(
-        with incoming: Selection?,
-        operation: SelectionOperation
-    ) -> Selection? {
-        switch operation {
-        case .replace:
-            return incoming
-        case .add where selection == nil:
-            return incoming
-        case .subtract where selection == nil:
-            return nil
-        default:
-            break
-        }
-
-        guard let current = selection else { return incoming }
-        let bounds: PixelRect
-        switch operation {
-        case .replace:
-            return incoming
-        case .add:
-            bounds = incoming.map { current.bounds.union($0.bounds) } ?? current.bounds
-        case .subtract:
-            bounds = current.bounds
-        }
-
-        // The current selection is written in, then the incoming region is
-        // written over it: selected to add, cleared to subtract.
-        var mask = [UInt8](repeating: 0, count: bounds.area)
-        current.write(255, into: &mask, over: bounds)
-        incoming?.write(operation == .add ? 255 : 0, into: &mask, over: bounds)
-        guard mask.contains(255) else { return nil }
-        return Selection(bounds: bounds, mask: mask).tightened()
+    private func finishSelection(_ drag: SelectionDrag, incoming: Selection?) -> PixelRect {
+        let previous = selectionOverlayRect()
+        gesture = .idle
+        activeRegionSize = nil
+        selection = incoming == nil ? drag.base : drag.operation.combining(drag.base, with: incoming)
+        return previous.union(drag.base?.bounds.insetBy(-2) ?? .empty).union(selectionOverlayRect())
     }
 
     /// Swap the marquee for everything outside it.
-    ///
-    /// Falls back to the bounding box of the inverse, because the selection
-    /// model is rectangular — an L-shaped region would need a mask, and
-    /// pretending otherwise would silently act on the wrong pixels.
     @discardableResult
     public func invertSelection() -> PixelRect {
         _ = commitFloating()
@@ -896,7 +874,8 @@ public final class PaintEngine {
                 inverted[canvas.index(point)] = 0
             }
         }
-        selection = Selection(bounds: canvas.bounds, mask: inverted).tightened()
+        let result = Selection(bounds: canvas.bounds, mask: inverted).tightened()
+        selection = result.isEmpty ? nil : result
         lassoPath = []
         return previous.union(canvas.bounds)
     }
@@ -1059,7 +1038,7 @@ public final class PaintEngine {
                 && region?.contains(corners[later]) == true {
                 repeatsEarlierCorner[later] = true
             }
-            selection = combinedSelection(with: region, operation: .add)
+            selection = SelectionOperation.add.combining(selection, with: region)
         }
 
         guard let page = selection, !page.isEmpty else {
@@ -1242,48 +1221,58 @@ public final class PaintEngine {
         return landed.union(placeFloating())
     }
 
-    private func placeFloating() -> PixelRect {
-        guard let floating else { return .empty }
+    private func placeFloating(named name: String? = nil) -> PixelRect {
+        guard var floating else { return .empty }
         self.floating = nil
-
         let before = canvas
-        var placement = floating.origin
+        let textBefore = textObjects
 
-        if growsToFitFloating, canvas.bounds.union(floating.frame) != canvas.bounds {
-            guard let grown = ImageTransform.canvasGrown(
-                canvas, toInclude: floating.frame, fill: colours.background
-            ) else {
-                // Too large to represent. Fall back to clipping rather than
-                // losing the edit entirely.
-                return compositeClipped(floating, before: before)
-            }
+        // Keep the existing clip fallback when the larger page is unsupported.
+        if growsToFitFloating, canvas.bounds.union(floating.frame) != canvas.bounds,
+           let grown = ImageTransform.canvasGrown(canvas, toInclude: floating.frame, fill: colours.background) {
             canvas = grown.canvas
-            placement = PixelPoint(
-                x: floating.origin.x + grown.offset.dx,
-                y: floating.origin.y + grown.offset.dy
-            )
-            // Growing up or left moves every pixel, so the text boxes over them
-            // move by the same offset or they would land on the wrong artwork.
-            let textBefore = textObjects
+            floating.offset(by: grown.offset)
             for index in textObjects.indices {
                 textObjects[index].frame.x += grown.offset.dx
                 textObjects[index].frame.y += grown.offset.dy
             }
-            // Any surviving selection now names the wrong pixels — the artwork
-            // moved underneath it. Dropping it is honest; silently leaving a
-            // marquee pointing somewhere else is not.
             selection = nil
             lassoPath = []
-            canvas.composite(floating.bitmap, at: placement)
-            lastPlacedFloatingFrame = PixelRect(
-                x: placement.x, y: placement.y,
-                width: floating.frame.width, height: floating.frame.height
-            )
-            recordResize(name: "Paste", from: before, textBefore: textBefore)
+        }
+
+        // A failed resample can fall back to the original bitmap. Index only
+        // the pixels that will actually be composited.
+        let paste = floating.bitmap
+        let frame = PixelRect(x: floating.frame.x, y: floating.frame.y, width: paste.width, height: paste.height)
+        let target = frame.intersection(canvas.bounds)
+        guard !target.isEmpty else { return floating.frame.insetBy(-handleTolerance) }
+        lastPlacedFloatingFrame = frame
+        // Match the preview, where the paste sits above the text. A label
+        // only under transparent pixels can stay editable.
+        let groups = splitText(textObjects) { textFrame in
+            let overlap = textFrame.intersection(target)
+            guard !overlap.isEmpty else { return false }
+            for y in overlap.minY..<overlap.maxY {
+                let start = (y - frame.y) * paste.width + overlap.x - frame.x
+                if paste.pixels[start..<(start + overlap.width)].contains(where: { $0.a > 0 }) { return true }
+            }
+            return false
+        }
+        for object in groups.baked {
+            _ = TextRenderer.draw(object.runs, in: object.frame, into: &canvas)
+        }
+        textObjects = groups.retained
+        canvas.composite(paste, at: floating.origin)
+        if before.bounds != canvas.bounds {
+            recordResize(name: name ?? "Paste", from: before, textBefore: textBefore)
             return canvas.bounds
         }
 
-        return compositeClipped(floating, before: before)
+        let bakedDirty = textBounds(groups.baked).intersection(canvas.bounds)
+        recordEdit(name: name ?? "Move", before: before, dirty: target.union(bakedDirty),
+                   textBefore: groups.baked.isEmpty ? nil : textBefore,
+                   textAfter: groups.baked.isEmpty ? nil : textObjects, textDirtyRect: bakedDirty)
+        return floating.frame.union(target).union(bakedDirty)
     }
 
     /// Whether committing floating content may enlarge the canvas.
@@ -1295,15 +1284,6 @@ public final class PaintEngine {
     /// hold content dragged off the top-left shifts everything, so a caller that
     /// wants to crop to what it just placed has to be told the post-growth rect.
     public private(set) var lastPlacedFloatingFrame: PixelRect?
-
-    private func compositeClipped(_ floating: FloatingSelection, before: Bitmap) -> PixelRect {
-        let target = floating.frame.intersection(canvas.bounds)
-        guard !target.isEmpty else { return floating.frame.insetBy(-handleTolerance) }
-        lastPlacedFloatingFrame = floating.frame
-        canvas.composite(floating.bitmap, at: floating.origin)
-        recordEdit(name: "Move", before: before, dirty: target)
-        return floating.frame.union(target)
-    }
 
     /// Shift floating content by whole pixels. Bound to the arrow keys, because
     /// pixel-exact placement is impossible with a mouse and essential when the
@@ -1593,6 +1573,50 @@ public final class PaintEngine {
         }
     }
 
+    /// Flip or turn what is selected, falling back to the whole image.
+    /// A turn that cannot fit on the page leaves the marquee intact.
+    @discardableResult
+    public func transform(_ operation: ImageTransform.Exact) -> PixelRect? {
+        guard !isDrawing else { return nil }
+        let landed = commitPendingShape()
+        if let floating {
+            // Turn the visible paste before placing it. Turning the page after
+            // placement would also move every pixel underneath the paste.
+            let target: PixelRect
+            if floating.frame.intersection(canvas.bounds) == floating.frame {
+                guard let inside = operation.destination(of: Selection(bounds: floating.frame), in: canvas.bounds)
+                else { return nil }
+                target = inside.bounds
+            } else {
+                // An overhang placed deliberately still uses the paste setting.
+                target = operation.frame(for: floating.frame)
+            }
+            self.floating = FloatingSelection(
+                bitmap: operation.applied(to: floating.bitmap),
+                origin: PixelPoint(x: target.x, y: target.y)
+            )
+            return landed.union(floating.frame).union(placeFloating(named: operation.name))
+        }
+        guard let source = selection else {
+            let before = canvas.bounds
+            replaceCanvas(with: operation.applied(to: renderedCanvas()), actionName: operation.name)
+            return landed.union(before).union(canvas.bounds)
+        }
+        guard let target = operation.destination(of: source, in: canvas.bounds) else { return nil }
+        let change = PixelEdit.SelectionChange(before: source, after: target)
+        let dirty = commitSingleShot(operation.name, selectionChange: change) { bitmap in
+            guard let pixels = bitmap.extract(source) else { return .empty }
+            // Clear only the old silhouette. This keeps alpha exact in the
+            // overlap, without leaving a ghost where the silhouette moved.
+            bitmap.fill(source, with: .clear)
+            bitmap.composite(operation.applied(to: pixels), at: PixelPoint(x: target.bounds.x, y: target.bounds.y))
+            return source.bounds.union(target.bounds)
+        }
+        selection = target
+        lassoPath = []
+        return landed.union(dirty)
+    }
+
     /// Replace the canvas wholesale (resize, flip, rotate), as one undoable edit.
     ///
     /// A size change used to clear the history outright, because a rect patch is
@@ -1671,7 +1695,8 @@ public final class PaintEngine {
         // number back, so the next stamp reuses it instead of skipping it.
         if let number = edit.badgeNumber { nextBadgeNumber = number }
         if let textBefore = edit.textBefore { textObjects = textBefore }
-        return edit.dirtyRect.union(floatingDirty)
+        let overlay = restoreSelection(edit.selectionChange?.before, resized: edit.resize != nil)
+        return edit.dirtyRect.union(floatingDirty).union(overlay)
     }
 
     @discardableResult
@@ -1680,15 +1705,24 @@ public final class PaintEngine {
         guard let edit = undoStack.redo(on: &canvas) else { return cancelled }
         if let number = edit.badgeNumber { nextBadgeNumber = number + 1 }
         if let textAfter = edit.textAfter { textObjects = textAfter }
-        return edit.dirtyRect.union(cancelled)
+        let overlay = restoreSelection(edit.selectionChange?.after, resized: edit.resize != nil)
+        return edit.dirtyRect.union(cancelled).union(overlay)
     }
 
     // MARK: - Internals
 
+    private func restoreSelection(_ restored: Selection?, resized: Bool) -> PixelRect {
+        guard resized || restored != nil else { return .empty }
+        let previous = selectionOverlayRect()
+        selection = floating == nil ? restored : nil
+        lassoPath = []
+        return previous
+    }
+
     private func recordEdit(
         name: String, before: Bitmap, dirty: PixelRect, badgeNumber: Int? = nil,
         textBefore: [TextObject]? = nil, textAfter: [TextObject]? = nil,
-        textDirtyRect: PixelRect = .empty
+        textDirtyRect: PixelRect = .empty, selectionChange: PixelEdit.SelectionChange? = nil
     ) {
         guard !dirty.isEmpty else { return }
         undoStack.record(
@@ -1697,7 +1731,8 @@ public final class PaintEngine {
                 before: RectPatch(capturing: dirty, from: before),
                 after: RectPatch(capturing: dirty, from: canvas),
                 badgeNumber: badgeNumber,
-                textBefore: textBefore, textAfter: textAfter, textDirtyRect: textDirtyRect
+                textBefore: textBefore, textAfter: textAfter, textDirtyRect: textDirtyRect,
+                selectionChange: selectionChange
             ),
             canvasBytes: canvas.byteCount
         )
@@ -1766,7 +1801,8 @@ public final class PaintEngine {
     }
 
     private func commitSingleShot(
-        _ name: String, badgeNumber: Int? = nil, _ body: (inout Bitmap) -> PixelRect
+        _ name: String, badgeNumber: Int? = nil, selectionChange: PixelEdit.SelectionChange? = nil,
+        _ body: (inout Bitmap) -> PixelRect
     ) -> PixelRect {
         let landed = commitPendingShape()
         let before = canvas
@@ -1774,7 +1810,7 @@ public final class PaintEngine {
         _ = flattenTextObjects()
         let actualDirty = body(&canvas)
         let settled = settleTextAfterRasterEdit(
-            original: textBefore, base: before, actualDirty: actualDirty
+            original: textBefore, base: before, actualDirty: actualDirty, selectionChange: selectionChange
         )
         let dirty = actualDirty.union(settled.bakedDirty)
         guard !dirty.isEmpty else { return landed }
@@ -1782,7 +1818,7 @@ public final class PaintEngine {
             name: name, before: before, dirty: dirty, badgeNumber: badgeNumber,
             textBefore: textBefore.isEmpty ? nil : textBefore,
             textAfter: textBefore.isEmpty ? nil : settled.retained,
-            textDirtyRect: settled.bakedDirty
+            textDirtyRect: settled.bakedDirty, selectionChange: selectionChange
         )
         return landed.union(dirty)
     }
@@ -1806,13 +1842,30 @@ public final class PaintEngine {
     /// pre-gesture base. Any overlapping chain is baked together, preventing a
     /// restored box from drawing over a baked sibling in the wrong order.
     private func settleTextAfterRasterEdit(
-        original: [TextObject], base: Bitmap, actualDirty: PixelRect
+        original: [TextObject], base: Bitmap, actualDirty: PixelRect,
+        selectionChange: PixelEdit.SelectionChange? = nil
     ) -> (retained: [TextObject], bakedDirty: PixelRect) {
         guard !original.isEmpty else { return ([], .empty) }
 
-        var baked = Set(
-            original.lazy.filter { !$0.frame.intersection(actualDirty).isEmpty }.map(\.id)
-        )
+        // A text box in the gap between two selected islands never moved.
+        let groups = splitText(original) { frame in
+            guard let selectionChange else { return !frame.intersection(actualDirty).isEmpty }
+            return selectionChange.before.overlaps(frame) || selectionChange.after.overlaps(frame)
+        }
+        for object in groups.retained {
+            let patch = base.extract(object.frame)
+            canvas.restore(patch.pixels, to: patch.rect)
+        }
+        textObjects = groups.retained
+        return (groups.retained, textBounds(groups.baked))
+    }
+
+    /// Bake overlapping chains together so that drawing the remaining labels
+    /// above the bitmap preserves their original stacking order.
+    private func splitText(_ original: [TextObject], affected: (PixelRect) -> Bool)
+        -> (retained: [TextObject], baked: [TextObject]) {
+        var baked = Set(original.filter { affected($0.frame) }.map(\.id))
+        guard !baked.isEmpty else { return (original, []) }
         var expanded = true
         while expanded {
             expanded = false
@@ -1825,13 +1878,7 @@ public final class PaintEngine {
             }
         }
 
-        let retained = original.filter { !baked.contains($0.id) }
-        for object in retained {
-            let patch = base.extract(object.frame)
-            canvas.restore(patch.pixels, to: patch.rect)
-        }
-        textObjects = retained
-        return (retained, textBounds(original.filter { baked.contains($0.id) }))
+        return (original.filter { !baked.contains($0.id) }, original.filter { baked.contains($0.id) })
     }
 
     private func textBounds(_ objects: [TextObject]) -> PixelRect {

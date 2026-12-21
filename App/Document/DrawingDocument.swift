@@ -101,6 +101,15 @@ final class DrawingDocument: NSDocument {
     }
 
     override func close() {
+        // Open, mark up, close is Preview's flow, and with `autosavesInPlace` it never
+        // passes ⌘S: AppKit autosaves the edit and closes. `isDocumentEdited` reads false
+        // after that autosave, so the write itself is what marks the work as finished.
+        MainActor.assumeIsolated {
+            if autosavedSinceCounted { RatingRequest.recordSuccessfulExport() }
+            // AppKit can run `close()` twice for one document: closing its window
+            // controllers calls it again.
+            autosavedSinceCounted = false
+        }
         // Otherwise a stale closure keeps writing into a closed document.
         ColourPanelController.shared.relinquish(owner: model.colourPanelOwner)
         if let clipboardObserver {
@@ -663,9 +672,16 @@ final class DrawingDocument: NSDocument {
         to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType
     ) throws {
         try super.writeSafely(to: url, ofType: typeName, for: saveOperation)
-        guard RatingRequest.counts(saveOperation) else { return }
-        MainActor.assumeIsolated { RatingRequest.recordSuccessfulExport() }
+        MainActor.assumeIsolated {
+            if saveOperation == .autosaveInPlaceOperation { autosavedSinceCounted = true }
+            guard RatingRequest.counts(saveOperation) else { return }
+            autosavedSinceCounted = false
+            RatingRequest.recordSuccessfulExport()
+        }
     }
+
+    /// An edit written by autosave and not yet counted, which `close()` counts once.
+    private var autosavedSinceCounted = false
 
     override func write(to url: URL, ofType typeName: String) throws {
         let snapshot = try makeWriteSnapshot()
@@ -1101,7 +1117,7 @@ private struct ExportAccessory: View {
 ///
 /// It holds no timer of its own on purpose. Apple already throttles this prompt to three
 /// a year per user and silently drops the rest, so a second scheduler here would only be
-/// a thing to get wrong. Two chances, then it stops asking forever.
+/// a thing to get wrong. Two chances per counter key, then it stops asking forever.
 ///
 /// Outside the Mac App Store build it is a no-op: StoreKit has no receipt to work from in
 /// the DMG, and it shows nothing rather than failing. The app opens no socket either way,
@@ -1111,7 +1127,15 @@ enum RatingRequest {
 
     /// Namespaced, because this key outlives any one release and a bare
     /// `"exports"` in the shared domain is a collision waiting to happen.
-    static let exportsKey = "com.joshlin.itspaint.successfulExports"
+    ///
+    /// `.v2` since 2026-12-11. Anyone who passed 3 under the old key before 0.25.0 was
+    /// asked through the windowless `SKStoreReviewController` call, and with 0 ratings on
+    /// all seven storefronts nothing shows that one ever appeared. Kept, that count meant
+    /// they would not meet the window-based ask until their 25th save, or never if
+    /// already past it. The cost: people first asked under 0.25.0 are asked once or
+    /// twice more, which Apple's limit of three a year still allows. The two groups
+    /// cannot be told apart from the count.
+    static let exportsKey = "com.joshlin.itspaint.successfulExports.v2"
 
     /// The third save or export, then once more much later for anyone who kept the app.
     /// Three is after the app has plainly done the job it was downloaded for, and
@@ -1124,8 +1148,8 @@ enum RatingRequest {
     }
 
     /// Save, Save As and Save To are somebody finishing a piece of work. An
-    /// autosave is AppKit tidying up behind them — on close, mostly — and counting
-    /// it would ask people who never chose to keep anything.
+    /// autosave is not counted here, because it also runs on quit and on an edit
+    /// left open; the close that follows an edit is counted in `close()` instead.
     static func counts(_ saveOperation: NSDocument.SaveOperationType) -> Bool {
         switch saveOperation {
         case .saveOperation, .saveAsOperation, .saveToOperation: true
@@ -1138,14 +1162,28 @@ enum RatingRequest {
         let count = defaults.integer(forKey: exportsKey) + 1
         defaults.set(count, forKey: exportsKey)
         guard shouldAsk(afterExportCount: count) else { return }
+        defaults.set(true, forKey: pendingKey)
+        askIfPending(defaults: defaults)
+    }
+
+    /// Set when a count reaches a prompt point, cleared only once the ask is made. A
+    /// close that reaches it has no window left to ask over, so the ask waits for the
+    /// next document window to become key, in this launch or a later one.
+    static let pendingKey = "com.joshlin.itspaint.ratingAskPending"
+
+    @MainActor
+    static func askIfPending(defaults: UserDefaults = .standard) {
+        guard defaults.bool(forKey: pendingKey) else { return }
         // The save sheet is still dismissing on this turn of the run loop. Asking into
         // a window mid-animation is how the prompt silently never appears.
         // The windowless `SKStoreReviewController.requestReview()` is deprecated since
         // macOS 15; its replacement presents over a view controller, so ask over the
-        // window the work was just saved from.
+        // key window.
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(1))
-            guard let controller = NSApp.keyWindow?.contentViewController else { return }
+            guard defaults.bool(forKey: pendingKey),
+                  let controller = NSApp.keyWindow?.contentViewController else { return }
+            defaults.removeObject(forKey: pendingKey)
             AppStore.requestReview(in: controller)
         }
     }

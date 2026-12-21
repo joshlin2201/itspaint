@@ -79,10 +79,10 @@ public struct FloatingSelection: Equatable, Sendable {
     /// end. Rendering a large paste at each new size cost tens of milliseconds
     /// an event; the view draws `original` scaled into the frame meanwhile.
     public mutating func stretch(to newFrame: PixelRect) {
-        frame = PixelRect(
-            x: newFrame.minX, y: newFrame.minY,
-            width: max(1, newFrame.width), height: max(1, newFrame.height)
-        )
+        let width = max(1, newFrame.width), height = max(1, newFrame.height)
+        // Keep the last usable preview when a drag exceeds the raster budget.
+        guard Bitmap.isSizeSupported(width: width, height: height) else { return }
+        frame = PixelRect(x: newFrame.minX, y: newFrame.minY, width: width, height: height)
     }
 
     /// Render `original` at the frame's size, if a `stretch` left it behind.
