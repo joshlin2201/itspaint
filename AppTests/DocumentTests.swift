@@ -924,6 +924,13 @@ struct RatingRequestTests {
         }
     }
 
+    @Test("A count reached under the windowless ask does not carry over")
+    func countStartsAfreshForTheWindowedAsk() {
+        // Under the old key a user past 3 would wait for save 25 before the ask that
+        // can actually show. Going back to it puts them back there.
+        #expect(RatingRequest.exportsKey != "com.joshlin.itspaint.successfulExports")
+    }
+
     @MainActor
     @Test("Every successful export advances the count by exactly one")
     func countAdvancesOncePerExport() throws {
@@ -944,8 +951,8 @@ struct RatingRequestTests {
     func savesCountAndAutosavesDoNot() {
         // The prompt sat on File ▸ Export alone for sixteen days and nobody was
         // asked: the job the listing sells ends at ⌘S. The other half matters as
-        // much — autosave runs on close, so counting it would ask people who
-        // never chose to keep anything.
+        // much — autosave also runs on quit and on an edit left open, so the
+        // close that follows an edit is counted in `close()`, not here.
         for op in [NSDocument.SaveOperationType.saveOperation, .saveAsOperation, .saveToOperation] {
             #expect(RatingRequest.counts(op), "\(op) did not count")
         }
@@ -979,6 +986,64 @@ struct RatingRequestTests {
 
         try document.writeSafely(to: url, ofType: "public.png", for: .saveOperation)
         #expect(defaults.integer(forKey: RatingRequest.exportsKey) == 41, "save did not count")
+    }
+
+    @MainActor
+    @Test("Closing an edited document after AppKit's autosave counts; closing a clean one does not")
+    func closingAnEditedDocumentCounts() async throws {
+        // Open, mark up, close never presses ⌘S: with `autosavesInPlace` AppKit writes
+        // the edit and closes. The only counter used to be `writeSafely`, which skips
+        // that autosave, so Preview's flow could never reach the prompt.
+        let defaults = UserDefaults.standard
+        let before = defaults.object(forKey: RatingRequest.exportsKey)
+        defer {
+            if let before { defaults.set(before, forKey: RatingRequest.exportsKey) }
+            else { defaults.removeObject(forKey: RatingRequest.exportsKey) }
+        }
+        // Seeded past both prompt points so no system prompt is requested from a test.
+        defaults.set(40, forKey: RatingRequest.exportsKey)
+
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("itspaint-rating-close-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let edited = DrawingDocument()
+        try await edited.save(to: url, ofType: "public.png", for: .saveAsOperation)
+        #expect(defaults.integer(forKey: RatingRequest.exportsKey) == 41, "save as did not count")
+        edited.updateChangeCount(.changeDone)
+        try await edited.autosave(withImplicitCancellability: false)
+        #expect(defaults.integer(forKey: RatingRequest.exportsKey) == 41, "the autosave itself counted")
+        // With a window attached, AppKit runs `close()` a second time as it closes the
+        // window controllers, so this also checks the close is counted once, not twice.
+        edited.makeWindowControllers()
+        edited.close()
+        #expect(defaults.integer(forKey: RatingRequest.exportsKey) == 42, "closing after the autosave did not count exactly once")
+
+        let clean = DrawingDocument()
+        try await clean.save(to: url, ofType: "public.png", for: .saveAsOperation)
+        clean.close()
+        #expect(defaults.integer(forKey: RatingRequest.exportsKey) == 43, "closing a clean document counted")
+    }
+
+    @MainActor
+    @Test("Reaching a prompt point leaves the ask pending until a window can take it")
+    func reachingAPromptPointLeavesTheAskPending() {
+        // A count reached on close has no window to ask over one second later. Without
+        // the flag that chance was spent silently; with it, the next key window asks.
+        let defaults = UserDefaults.standard
+        let count = defaults.object(forKey: RatingRequest.exportsKey)
+        // Cleared before the delayed ask runs, so it finds nothing pending and asks nobody.
+        defer {
+            if let count { defaults.set(count, forKey: RatingRequest.exportsKey) }
+            else { defaults.removeObject(forKey: RatingRequest.exportsKey) }
+            defaults.removeObject(forKey: RatingRequest.pendingKey)
+        }
+        defaults.set(1, forKey: RatingRequest.exportsKey)
+        defaults.removeObject(forKey: RatingRequest.pendingKey)
+        RatingRequest.recordSuccessfulExport()
+        #expect(!defaults.bool(forKey: RatingRequest.pendingKey), "count 2 left an ask pending")
+        RatingRequest.recordSuccessfulExport()
+        #expect(defaults.bool(forKey: RatingRequest.pendingKey), "count 3 left no ask pending")
     }
 }
 

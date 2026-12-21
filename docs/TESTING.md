@@ -1,6 +1,6 @@
 # Testing protocol
 
-656 tests cover the engine, demo artwork and Mac app. This document explains what each
+659 tests cover the engine, demo artwork and Mac app. This document explains what each
 suite is for, how to write a test that will still be useful in a year, and the
 three failure modes that have already cost a day each.
 
@@ -36,7 +36,7 @@ again before it will build a tag.
 | **Engine** (387) | `Packages/PaintKit/Tests/PaintKitTests/` | pixels, tools, selection, undo, codecs, transforms |
 | **Performance** (9 of the engine tests, Release only) | `PerformanceTests.swift` | stroke, preview, fill, image, paste and undo budgets |
 | **PaintDemo** (9) | `Packages/PaintKit/Tests/PaintDemoTests/` | sample images, transparency and command-line output |
-| **App** (260) | `AppTests/` | the model, the document, the menus, and what the canvas actually *draws* |
+| **App** (263) | `AppTests/` | the model, the document, the menus, and what the canvas actually *draws* |
 
 Most coverage belongs in the **engine** suite: it needs no window, no app host
 and no main actor, and it runs in milliseconds. Only reach for the app suite when

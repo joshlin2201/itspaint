@@ -28,6 +28,10 @@ version may still carry breaking changes to the document format.
   under fully transparent areas stays editable.
 - Dragging a paste beyond the image size limit keeps the last usable size.
 - Toggling a grid redraws the canvas immediately, even with the pointer still.
+- **The rating prompt starts its count again.** People who saw a prompt in
+  0.25.0 may see it again after three saves or exports.
+- Closing an edited picture after an autosave counts once toward that prompt.
+  If no document window is open, the request waits for the next one.
 
 ## [0.25.0] — 2026-11-23
 
@@ -1177,8 +1181,8 @@ First public beta.
   one would be a dependency this app does not have. AVIF covers the same need.
 - Text is pixels once committed; re-editing means undo and retype.
 
-[Unreleased]: https://github.com/joshlin2201/itspaint/compare/v0.26.0...HEAD
-[0.26.0]: https://github.com/joshlin2201/itspaint/compare/v0.25.0...v0.26.0
+[Unreleased]: https://github.com/joshlin2201/itspaint/compare/v0.26.0-2...HEAD
+[0.26.0]: https://github.com/joshlin2201/itspaint/compare/v0.25.0...v0.26.0-2
 [0.25.0]: https://github.com/joshlin2201/itspaint/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/joshlin2201/itspaint/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/joshlin2201/itspaint/compare/v0.22.0...v0.23.0
