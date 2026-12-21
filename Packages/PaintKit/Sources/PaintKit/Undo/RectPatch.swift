@@ -148,9 +148,11 @@ public struct PixelEdit: Equatable, Sendable {
     }
 
     public var byteCount: Int {
-        before.byteCount + after.byteCount + (resize?.byteCount ?? 0)
-            + textStateByteCount(textBefore) + textStateByteCount(textAfter)
-            + (selectionChange?.before.mask?.count ?? 0) + (selectionChange?.after.mask?.count ?? 0)
+        let pixels = before.byteCount + after.byteCount + (resize?.byteCount ?? 0)
+        let text = textStateByteCount(textBefore) + textStateByteCount(textAfter)
+        let beforeMask = selectionChange?.before.mask?.count ?? 0
+        let afterMask = selectionChange?.after.mask?.count ?? 0
+        return pixels + text + beforeMask + afterMask
     }
 
     /// The area a caller has to repaint after undoing or redoing this edit.
