@@ -182,8 +182,9 @@ still carry breaking changes to the document format.
    signature and sandbox entitlements. It submits the disk image for
    notarisation, staples the ticket to both the image and the app, and packages
    a `.dmg` and a `.zip` with `checksums.txt`. It creates a **draft** GitHub
-   Release — marked prerelease automatically while the version starts with `0.`
-   or contains a `-`.
+   Release. Only tags containing a hyphen are marked as prereleases. When a
+   suffix identifies a stable rebuild, clear that flag and mark it as the
+   latest release at publication so Homebrew can find it.
 
    Both signing and notarisation degrade rather than lie: without the
    certificate the build is ad-hoc and the verification asserts *ad-hoc*, and
