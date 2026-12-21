@@ -40,7 +40,13 @@ hover and in the Tools menu.
 | `R` | **Pixelate** | Mosaic effect. Averages each block to one value for visual obscuring, with a block size of 4–48. This is not secure redaction; use an opaque filled shape for secrets. |
 | `S` | **Spotlight** | Drag a box and everything outside it dims, so the eye lands where you meant it to. Dim runs 10–90% and defaults to 45%, which leaves the surrounding UI readable as context. The corners are rounded by 10px. It **scales the colour channels rather than compositing black over them**, so alpha survives: veiling the outside would paint across the checkerboard on anything whose background you had already removed. Drags under 8px on either side do nothing, because a stray click would otherwise dim the entire image. |
 
-**Dragging inside an existing marquee lifts it** and moves it, with no separate
+**Combine areas.** Make a selection, then hold `⇧` before dragging to add,
+`⌥` to subtract, or `⇧⌥` to keep the overlap. Use the same modifiers when
+clicking with Instant Alpha. The first outline stays visible until release.
+Press `Esc` mid-drag to cancel just the new area. To constrain a new rectangle
+or ellipse, press Shift after the drag starts.
+
+**Dragging inside a marquee without modifiers lifts it** and moves it, with no separate
 Cut step. Requiring Cut first is the classic reason people conclude a selection
 "doesn't do anything". Lifted content backfills with Colour 2.
 
@@ -125,6 +131,7 @@ squares and circles.
 |---|---|
 | **Zoom** | `⌘+` / `⌘−` step the ramp (25% → 1600%); pinch and `⌘`-scroll are continuous and anchored at the pointer; `⌘0` actual size; `⌘9` fit. |
 | **Pan** | Hold `Space` and drag, with any tool. |
+| **Loupe** | `⌘L` toggles a magnified view of the pixel under the pointer. The lens hides during strokes and live text editing. It stays out of files and printouts. |
 | **Pixel grid** | `⌘'`, shown once a pixel is comfortably bigger than the line that draws it (4× and above). |
 | **Footprint ring** | Follows the pointer for every marking tool, showing exactly which pixels the next stroke covers. Past 4×, the single pixel under the pointer is outlined. |
 | **Toolbar position** | `⌥⌘T` moves the rail between left and bottom; remembered across launches. |
@@ -134,15 +141,18 @@ squares and circles.
 
 ## Image commands
 
-Flip horizontal / vertical, rotate 90° either way or 180°, invert colours
-(**honours the selection** — inverting one region is far more often what you want
-on a screenshot), clear image, remove background, image size (`⌘R`), crop to
-selection (`⌘K`), trim borders (`⇧⌘T`).
-
-- **Crop to a lasso** crops to the traced shape, clearing everything outside it
+- **Flip and rotate** act on the selection, or the whole image when nothing
+  is selected. Use `⌘[` and `⌘]` to turn left and right. The 90° and 180° turns
+  move the outline with the pixels. Vacated pixels become transparent. A turn
+  stays centred where possible and slides inward at an edge. If the result
+  cannot fit, the selection stays intact. A floating paste turns and lands
+  in one edit. **Rotate Entire Image…** takes a custom angle.
+- **Invert Colours** works inside the marquee. **Clear Image** and **Image Size**
+  (`⌘R`) act on the whole image.
+- **Crop to Selection** (`⌘K`) with a lasso crops to the traced shape, clearing everything outside it
   to transparent — cropping to a freeform shape has to mean the shape, not the
   box around it.
-- **Trim borders** is tolerant by default (6/255 per channel): a screenshot's
+- **Trim Borders** (`⇧⌘T`) allows a difference of 6/255 per channel. A screenshot's
   "solid" border is rarely one exact colour after a lossy format or a shadow, and
   a zero-tolerance trim silently does nothing on exactly the images people most
   want to trim.
@@ -156,8 +166,7 @@ selection (`⌘K`), trim borders (`⇧⌘T`).
   It **declines rather than guessing** when the edges are all one region with the
   middle — on a flat image, removing the background would erase the picture — and
   says so, pointing at Instant Alpha for the version you steer yourself.
-- A size change **clears undo history**, because patches are addressed in canvas
-  coordinates and would restore pixels into the wrong places.
+- **Undo** restores the previous canvas size as well as the pixels.
 
 ---
 

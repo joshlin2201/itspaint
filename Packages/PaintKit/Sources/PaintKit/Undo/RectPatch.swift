@@ -74,8 +74,7 @@ public struct PixelEdit: Equatable, Sendable {
 
     /// The step number this edit consumed, if it was a badge.
     ///
-    /// **The one piece of non-pixel state an edit carries.** The badge tool is a
-    /// counter, and restoring pixels is not enough to reverse it: undoing a badge
+    /// The badge tool is a counter. Restoring pixels alone meant undoing a badge
     /// put the artwork back and left the counter advanced, so the next stamp
     /// skipped a number and the sequence you could see on the canvas stopped
     /// matching the one the tool was about to continue.
@@ -93,11 +92,19 @@ public struct PixelEdit: Equatable, Sendable {
     public let textAfter: [TextObject]?
     public let textDirtyRect: PixelRect
 
+    /// Only a transform moves the marquee with its pixels. Ordinary paint edits
+    /// must not bring back a selection the user has since dismissed.
+    public struct SelectionChange: Equatable, Sendable {
+        public let before: Selection
+        public let after: Selection
+    }
+    public let selectionChange: SelectionChange?
+
     public init(
         name: String, before: RectPatch, after: RectPatch,
         resize: Resize? = nil, badgeNumber: Int? = nil,
         textBefore: [TextObject]? = nil, textAfter: [TextObject]? = nil,
-        textDirtyRect: PixelRect = .empty
+        textDirtyRect: PixelRect = .empty, selectionChange: SelectionChange? = nil
     ) {
         self.name = name
         self.before = before
@@ -107,6 +114,7 @@ public struct PixelEdit: Equatable, Sendable {
         self.textBefore = textBefore
         self.textAfter = textAfter
         self.textDirtyRect = textDirtyRect
+        self.selectionChange = selectionChange
     }
 
     /// An edit that replaces the whole canvas, size and all.
@@ -142,6 +150,7 @@ public struct PixelEdit: Equatable, Sendable {
     public var byteCount: Int {
         before.byteCount + after.byteCount + (resize?.byteCount ?? 0)
             + textStateByteCount(textBefore) + textStateByteCount(textAfter)
+            + (selectionChange?.before.mask?.count ?? 0) + (selectionChange?.after.mask?.count ?? 0)
     }
 
     /// The area a caller has to repaint after undoing or redoing this edit.

@@ -7,6 +7,26 @@ version may still carry breaking changes to the document format.
 
 ## [Unreleased]
 
+### Added
+- **Combine selections.** With an area selected, Shift-drag to add, Option-drag
+  to subtract or hold both to keep the overlap. Mix rectangles, ellipses,
+  lassos and Instant Alpha regions. Escape cancels the new area.
+- **View ▸ Loupe** (`⌘L`) magnifies the pixel under the pointer, including an
+  unplaced paste. It hides while you draw and stays out of prints and exports.
+
+### Changed
+- **Flips and 90° or 180° turns follow the selection.** The Image menu names the
+  target. Undo restores both the pixels and the outline. A floating paste turns
+  and lands in one step. Custom-angle rotation still turns the whole image.
+
+### Fixed
+- Making, combining, inverting and clearing a marquee no longer marks an
+  untouched document as edited.
+- A paste stays above the text it covered in the preview when placed. Text
+  under fully transparent areas stays editable.
+- Dragging a paste beyond the image size limit keeps the last usable size.
+- Toggling a grid redraws the canvas immediately, even with the pointer still.
+
 ## [0.25.0] — 2026-11-23
 
 ### Changed

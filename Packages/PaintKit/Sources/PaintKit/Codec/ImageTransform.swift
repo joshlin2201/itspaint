@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 
-/// Whole-image operations behind the Image menu.
+/// Image and selection operations behind the Image menu.
 ///
 /// Flip, rotate and crop are exact integer permutations of the pixel array —
 /// no resampling, so rotating four times returns the identical file. Only the
@@ -40,69 +40,79 @@ public enum ImageTransform {
 
     // MARK: - Exact permutations
 
-    public static func flippedHorizontally(_ bitmap: Bitmap) -> Bitmap {
-        var out = bitmap
-        for y in 0..<bitmap.height {
-            for x in 0..<bitmap.width {
-                let mirrored = PixelPoint(x: bitmap.width - 1 - x, y: y)
-                out.setPixel(bitmap.unsafePixel(at: PixelPoint(x: x, y: y)), at: mirrored)
+    /// The same permutation moves the pixels and the marquee's coverage bytes.
+    public enum Exact: Sendable {
+        case flipHorizontal, flipVertical, rotate(Rotation)
+
+        var name: String {
+            switch self {
+            case .flipHorizontal: "Flip horizontal"
+            case .flipVertical: "Flip vertical"
+            case let .rotate(rotation): rotation.displayName
             }
         }
-        return out
+
+        /// Keep the centre fixed to the nearest pixel. Rounding the difference
+        /// toward zero makes opposite turns cancel even with mixed odd/even sides.
+        func frame(for box: PixelRect) -> PixelRect {
+            switch self {
+            case .flipHorizontal, .flipVertical, .rotate(.half):
+                return box
+            case .rotate:
+                let shift = (box.width - box.height) / 2
+                return PixelRect(x: box.x + shift, y: box.y - shift, width: box.height, height: box.width)
+            }
+        }
+
+        private func permute<T>(_ source: [T], width: Int, height: Int) -> [T] {
+            var result = source
+            for y in 0..<height {
+                for x in 0..<width {
+                    let index = y * width + x
+                    let target = switch self {
+                    case .flipHorizontal: y * width + (width - 1 - x)
+                    case .flipVertical: (height - 1 - y) * width + x
+                    case .rotate(.half): source.count - 1 - index
+                    case .rotate(.clockwise90): x * height + (height - 1 - y)
+                    case .rotate(.counterClockwise90): (width - 1 - x) * height + y
+                    }
+                    result[target] = source[index]
+                }
+            }
+            return result
+        }
+
+        func applied(to bitmap: Bitmap) -> Bitmap {
+            let size = frame(for: bitmap.bounds)
+            // A permutation preserves the validated pixel count and side lengths.
+            return Bitmap(width: size.width, height: size.height,
+                          pixels: permute(bitmap.pixels, width: bitmap.width, height: bitmap.height))!
+        }
+
+        /// Slide a turn back onto the page at an edge. If even that would
+        /// discard selected pixels, let the caller decline the edit.
+        func destination(of selection: Selection, in canvas: PixelRect) -> Selection? {
+            let box = selection.bounds
+            var target = frame(for: box)
+            guard !box.isEmpty, box.intersection(canvas) == box,
+                  target.width <= canvas.width, target.height <= canvas.height else { return nil }
+            target.x = max(canvas.minX, min(target.x, canvas.maxX - target.width))
+            target.y = max(canvas.minY, min(target.y, canvas.maxY - target.height))
+            let mask = selection.mask.map { permute($0, width: box.width, height: box.height) }
+            return Selection(bounds: target, mask: mask)
+        }
+    }
+
+    public static func flippedHorizontally(_ bitmap: Bitmap) -> Bitmap {
+        Exact.flipHorizontal.applied(to: bitmap)
     }
 
     public static func flippedVertically(_ bitmap: Bitmap) -> Bitmap {
-        var out = bitmap
-        for y in 0..<bitmap.height {
-            let mirroredY = bitmap.height - 1 - y
-            for x in 0..<bitmap.width {
-                out.setPixel(
-                    bitmap.unsafePixel(at: PixelPoint(x: x, y: y)),
-                    at: PixelPoint(x: x, y: mirroredY)
-                )
-            }
-        }
-        return out
+        Exact.flipVertical.applied(to: bitmap)
     }
 
     public static func rotated(_ bitmap: Bitmap, by rotation: Rotation) -> Bitmap {
-        switch rotation {
-        case .half:
-            var out = bitmap
-            for y in 0..<bitmap.height {
-                for x in 0..<bitmap.width {
-                    out.setPixel(
-                        bitmap.unsafePixel(at: PixelPoint(x: x, y: y)),
-                        at: PixelPoint(x: bitmap.width - 1 - x, y: bitmap.height - 1 - y)
-                    )
-                }
-            }
-            return out
-
-        case .clockwise90:
-            var out = Bitmap(width: bitmap.height, height: bitmap.width, fill: .clear)
-            for y in 0..<bitmap.height {
-                for x in 0..<bitmap.width {
-                    out.setPixel(
-                        bitmap.unsafePixel(at: PixelPoint(x: x, y: y)),
-                        at: PixelPoint(x: bitmap.height - 1 - y, y: x)
-                    )
-                }
-            }
-            return out
-
-        case .counterClockwise90:
-            var out = Bitmap(width: bitmap.height, height: bitmap.width, fill: .clear)
-            for y in 0..<bitmap.height {
-                for x in 0..<bitmap.width {
-                    out.setPixel(
-                        bitmap.unsafePixel(at: PixelPoint(x: x, y: y)),
-                        at: PixelPoint(x: y, y: bitmap.width - 1 - x)
-                    )
-                }
-            }
-            return out
-        }
+        Exact.rotate(rotation).applied(to: bitmap)
     }
 
     /// Crop to `rect`, clipped to the image.

@@ -17,7 +17,7 @@ with no UI framework and nothing third-party. The arrow never points the other
 way.
 
 This is what makes the whole tool matrix testable in milliseconds without
-launching an app — 386 engine tests cover it directly — and it means a UI
+launching an app — 396 package tests cover it directly — and it means a UI
 redesign is a view-layer change rather than a rewrite. It has already survived
 one: the chrome was rebuilt from a floating cluster to a rail without the engine
 changing.
@@ -177,8 +177,14 @@ Two types, deliberately separate:
   and cancelling leaves no trace. It keeps the original pixels and re-renders
   when resized, so scaling down and back up does not accumulate resampling loss.
 
-Dragging inside a marquee lifts it automatically — no separate Cut step, which
-is the classic reason people conclude a selection "doesn't do anything".
+An unmodified drag inside the marquee lifts it. A modified selection drag
+retains the original outline and combines masks on release. `ImageTransform.Exact`
+permutes both pixels and coverage bytes. The before and after masks travel
+with the undo record and count toward the history budget.
+
+The loupe samples the cached artwork and floating image in `CanvasNSView`.
+Moving it invalidates only the old and new lens rectangles. It never enters
+the engine, document, export or print pipeline.
 
 ---
 
@@ -196,8 +202,8 @@ While typing, the native editor owns character and formatting undo.
 - **Bridged to `NSUndoManager`** by registering the inverse from *inside* each
   replay (`DrawingDocument.replayUndo`/`replayRedo`), so the engine's history and
   the Edit menu stay in lockstep instead of drifting into two stacks.
-- **A size change clears history**, because patches are addressed in canvas
-  coordinates and would restore pixels into the wrong places.
+- **A size change records both canvases** so Undo can restore the coordinate
+  system before applying earlier patches.
 
 ---
 

@@ -53,25 +53,70 @@ public struct Selection: Equatable, Sendable {
 
     public func contains(_ point: PixelPoint) -> Bool { coverage(at: point) > 0 }
 
-    /// Set `value` wherever this selection covers, in a mask laid out row-major
-    /// over `maskBounds`. Reads and writes whole rows rather than asking
-    /// `contains` pixel by pixel, which is what combining two page-sized
-    /// Instant Alpha regions spends its time on.
-    func write(_ value: UInt8, into mask: inout [UInt8], over maskBounds: PixelRect) {
+    func overlaps(_ rect: PixelRect) -> Bool {
+        let area = bounds.intersection(rect)
+        guard !area.isEmpty else { return false }
+        guard let mask else { return true }
+        for y in area.minY..<area.maxY {
+            let start = (y - bounds.y) * bounds.width + (area.x - bounds.x)
+            if mask[start..<(start + area.width)].contains(where: { $0 > 0 }) { return true }
+        }
+        return false
+    }
+
+    /// Combine in canvas coordinates. The bounding box alone cannot represent
+    /// a gap between two islands, or the hole left by a subtraction.
+    public func union(_ other: Selection) -> Selection? {
+        combining(other, over: bounds.union(other.bounds), operation: .add)
+    }
+
+    public func intersection(_ other: Selection) -> Selection? {
+        let overlap = bounds.intersection(other.bounds)
+        guard !overlap.isEmpty else { return nil }
+        if isRectangular && other.isRectangular { return Selection(bounds: overlap) }
+        return combining(other, over: overlap, operation: .intersect)
+    }
+
+    public func subtracting(_ other: Selection) -> Selection? {
+        combining(other, over: bounds, operation: .subtract)
+    }
+
+    private func combining(_ other: Selection, over box: PixelRect,
+                           operation: PaintEngine.SelectionOperation) -> Selection? {
+        guard Bitmap.isSizeSupported(width: box.width, height: box.height) else { return nil }
+        var result = [UInt8](repeating: 0, count: box.area)
+        write(into: &result, over: box, operation: .replace)
+        other.write(into: &result, over: box, operation: operation)
+        let combined = Selection(bounds: box, mask: result).tightened()
+        return combined.isEmpty ? nil : combined
+    }
+
+    /// Work one row at a time. Solid rectangles need no source mask and
+    /// intersection already restricts the output to the overlapping rows.
+    private func write(into mask: inout [UInt8], over maskBounds: PixelRect,
+                       operation: PaintEngine.SelectionOperation) {
         let region = bounds.intersection(maskBounds)
-        guard !region.isEmpty, mask.count == maskBounds.area else { return }
+        guard !region.isEmpty else { return }
         let coverage = self.mask
         mask.withUnsafeMutableBufferPointer { out in
             for y in region.minY..<region.maxY {
                 let row = (y - maskBounds.minY) * maskBounds.width - maskBounds.minX
                 guard let coverage else {
+                    if operation == .intersect { continue }
                     UnsafeMutableBufferPointer(rebasing: out[(row + region.minX)..<(row + region.maxX)])
-                        .update(repeating: value)
+                        .update(repeating: operation == .subtract ? 0 : 255)
                     continue
                 }
                 let source = (y - bounds.minY) * bounds.width - bounds.minX
-                for x in region.minX..<region.maxX where coverage[source + x] > 0 {
-                    out[row + x] = value
+                for x in region.minX..<region.maxX {
+                    let incoming = coverage[source + x]
+                    let old = out[row + x]
+                    out[row + x] = switch operation {
+                    case .replace: incoming
+                    case .add: max(old, incoming)
+                    case .subtract: old > incoming ? old - incoming : 0
+                    case .intersect: min(old, incoming)
+                    }
                 }
             }
         }
@@ -86,19 +131,22 @@ public struct Selection: Equatable, Sendable {
         guard let mask else { return self }
         var minX = bounds.maxX, maxX = bounds.minX
         var minY = bounds.maxY, maxY = bounds.minY
+        var solid = 0
 
         for y in 0..<bounds.height {
             let row = y * bounds.width
             for x in 0..<bounds.width where mask[row + x] > 0 {
+                if mask[row + x] == 255 { solid += 1 }
                 if x < minX - bounds.minX { minX = bounds.minX + x }
                 if x > maxX - bounds.minX { maxX = bounds.minX + x }
                 if y < minY - bounds.minY { minY = bounds.minY + y }
                 if y > maxY - bounds.minY { maxY = bounds.minY + y }
             }
         }
-        guard maxX >= minX, maxY >= minY else { return self }
+        guard maxX >= minX, maxY >= minY else { return Selection(bounds: .empty) }
 
         let tight = PixelRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
+        if solid == tight.area { return Selection(bounds: tight) }
         guard tight != bounds else { return self }
 
         var trimmed = [UInt8](repeating: 0, count: tight.area)
@@ -109,8 +157,7 @@ public struct Selection: Equatable, Sendable {
                 trimmed[destination + x] = mask[source + x]
             }
         }
-        // A mask that turned out to be a solid rectangle is just a rectangle.
-        return Selection(bounds: tight, mask: trimmed.allSatisfy { $0 == 255 } ? nil : trimmed)
+        return Selection(bounds: tight, mask: trimmed)
     }
 
     /// Build a freeform selection from a closed polyline.

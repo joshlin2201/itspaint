@@ -1087,15 +1087,15 @@ struct ImageMenu: View {
             Button("Image Size…") { model.isSizeSheetPresented = true }
                 .keyboardShortcut("r")
             Divider()
-            Button("Rotate 90° Right") { model.rotate(.clockwise90) }
+            Button(ImageTransform.Exact.rotate(.clockwise90).menuTitle(hasSelection: model.hasSelection)) { model.rotate(.clockwise90) }
                 .keyboardShortcut("]")
-            Button("Rotate 90° Left") { model.rotate(.counterClockwise90) }
+            Button(ImageTransform.Exact.rotate(.counterClockwise90).menuTitle(hasSelection: model.hasSelection)) { model.rotate(.counterClockwise90) }
                 .keyboardShortcut("[")
-            Button("Rotate 180°") { model.rotate(.half) }
-            Button("Rotate…") { model.isRotateSheetPresented = true }
+            Button(ImageTransform.Exact.rotate(.half).menuTitle(hasSelection: model.hasSelection)) { model.rotate(.half) }
+            Button(model.hasSelection ? "Rotate Entire Image…" : "Rotate…") { model.isRotateSheetPresented = true }
             Divider()
-            Button("Flip Horizontal") { model.flipHorizontally() }
-            Button("Flip Vertical") { model.flipVertically() }
+            Button(ImageTransform.Exact.flipHorizontal.menuTitle(hasSelection: model.hasSelection)) { model.flipHorizontally() }
+            Button(ImageTransform.Exact.flipVertical.menuTitle(hasSelection: model.hasSelection)) { model.flipVertically() }
             Divider()
             Button("Invert Colours") { model.invertColours() }
                 .keyboardShortcut("i", modifiers: [.command, .option])
@@ -1114,8 +1114,10 @@ struct ViewMenu: View {
     var body: some View {
         HeaderMenu(
             symbol: "slider.horizontal.3", title: "View",
-            detail: "The pixel grid, snapping, and which edge the toolbar is on"
+            detail: "Loupe, grid, snapping and toolbar position"
         ) {
+            Toggle("Loupe", isOn: $model.showsLoupe)
+                .keyboardShortcut("l")
             // A checkmark, not a verb. "Show Pixel Grid" next to "Hide Pixel
             // Grid" is the same item wearing two labels, and you have to read it
             // to find out which state you are in.
