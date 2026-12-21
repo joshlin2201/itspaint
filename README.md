@@ -117,8 +117,8 @@ It works on logos, product shots and scanned diagrams. It's useless on hair.
 |---|---|
 | **Thirteen tools** | Pencil, brush, highlighter, eraser, clone, shape, text, badge, fill, eyedropper, select, pixelate and spotlight, each on a single key. |
 | **Brush nibs** | Round, square, soft and spray. Spray keeps going while you hold still, like an airbrush. |
-| **Selections** | Rectangle, ellipse, lasso and Instant Alpha. The marching ants follow the pixel mask. |
-| **Pixel control** | Zoom centres on the pointer and switches to nearest-neighbour above 100%. There's a pixel grid, live brush footprints and rotation by any angle. |
+| **Selections** | Combine rectangles, ellipses, lassos and Instant Alpha regions. Flip the selection or turn it by 90° or 180° in the Image menu. |
+| **Pixel control** | Zoom centres on the pointer and switches to nearest-neighbour above 100%. Use the pixel grid or press `⌘L` for a magnified view under the pointer. |
 | **Snap to grid** | `⇧⌘'` snaps shapes, selections and pasted content to an 8 to 64 px grid. Freehand strokes ignore it. |
 
 <div align="center">
@@ -194,21 +194,13 @@ swift test -Xswiftc -plugin-path -Xswiftc /Library/Developer/CommandLineTools/us
 
 Checked on 2026-09-18 in a fresh clone with Command Line Tools 27.0.
 
-**Seven issues are open and labelled [`good first issue`](https://github.com/joshlin2201/itspaint/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)**,
-and each one names the file and line to start at.
-
-Engine work, no Xcode needed:
+Browse the [good first issues](https://github.com/joshlin2201/itspaint/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+for a starting point. These have engine work you can test without Xcode.
 
 - [**#12** Brightness, contrast and saturation](https://github.com/joshlin2201/itspaint/issues/12)
 - [**#5** Arrowheads as a line style instead of a separate shape](https://github.com/joshlin2201/itspaint/issues/5)
 - [**#3** Grow and shrink a selection by a pixel amount](https://github.com/joshlin2201/itspaint/issues/3)
 - [**#4** Make a selection from the alpha channel](https://github.com/joshlin2201/itspaint/issues/4)
-- [**#6** Flip and rotate the selection instead of the whole image](https://github.com/joshlin2201/itspaint/issues/6)
-- [**#7** Add to and subtract from a selection](https://github.com/joshlin2201/itspaint/issues/7)
-
-AppKit drawing in the view layer:
-
-- [**#11** A loupe that follows the pointer](https://github.com/joshlin2201/itspaint/issues/11)
 
 [CONTRIBUTING.md](CONTRIBUTING.md) covers the structure, the design rules and what a
 change has to prove before it lands.
@@ -248,15 +240,21 @@ finishes, and `Esc` drops whatever you changed since you opened it or last saved
 | `[` / `]` | Change tool size | `Space` | Pan |
 | `⌥1`–`⌥9` | Choose a shape | `⇧⌘'` | Snap to grid |
 | `⌘K` | Crop to selection | `⌘9` | Fit to window |
+| `⌘L` | Toggle loupe | `⌘[` / `⌘]` | Rotate left / right |
 | `⇧⌘E` | Export | `⌘V` | Paste as a floating image |
 | `⌃⌥⌘4` | New from Screenshot | `⌃⌥⌘V` | New from Clipboard |
 
-Pinch or `⌘`-scroll to zoom around the pointer. Hold `⌥` to sample a colour without
-switching tools, and right-drag to paint with the second colour. `Esc` cancels the
-current shape, text box, selection, floating paste or options panel.
+Pinch or `⌘`-scroll to zoom around the pointer. While painting, hold `⌥` to
+sample a colour or right-drag to paint with the second colour. `Esc` cancels
+the current shape, text box, selection, floating paste or options panel.
 
-Instant Alpha selects connected pixels by colour. `⇧`-click adds, `⌥`-click subtracts,
-then **Make transparent** clears them.
+With an area selected, hold `⇧` before dragging to add another area, `⌥` to
+subtract, or `⇧⌥` to keep just the overlap. Press `Esc` during a modified drag
+to keep the previous selection. Instant Alpha selects connected pixels by
+colour. Use the same keys with a click, then **Make transparent** to clear them.
+
+Deselect before flipping or turning the whole image. Custom-angle rotation
+always affects the entire image.
 
 </details>
 

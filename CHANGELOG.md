@@ -7,6 +7,28 @@ version may still carry breaking changes to the document format.
 
 ## [Unreleased]
 
+## [0.26.0] — 2026-12-21
+
+### Added
+- **Combine selections.** With an area selected, Shift-drag to add, Option-drag
+  to subtract or hold both to keep the overlap. Mix rectangles, ellipses,
+  lassos and Instant Alpha regions. Escape cancels the new area.
+- **View ▸ Loupe** (`⌘L`) magnifies the pixel under the pointer, including an
+  unplaced paste. It hides while you draw and stays out of prints and exports.
+
+### Changed
+- **Flips and 90° or 180° turns follow the selection.** The Image menu names the
+  target. Undo restores both the pixels and the outline. A floating paste turns
+  and lands in one step. Custom-angle rotation still turns the whole image.
+
+### Fixed
+- Making, combining, inverting and clearing a marquee no longer marks an
+  untouched document as edited.
+- A paste stays above the text it covered in the preview when placed. Text
+  under fully transparent areas stays editable.
+- Dragging a paste beyond the image size limit keeps the last usable size.
+- Toggling a grid redraws the canvas immediately, even with the pointer still.
+
 ## [0.25.0] — 2026-11-23
 
 ### Changed
@@ -1155,7 +1177,8 @@ First public beta.
   one would be a dependency this app does not have. AVIF covers the same need.
 - Text is pixels once committed; re-editing means undo and retype.
 
-[Unreleased]: https://github.com/joshlin2201/itspaint/compare/v0.25.0...HEAD
+[Unreleased]: https://github.com/joshlin2201/itspaint/compare/v0.26.0...HEAD
+[0.26.0]: https://github.com/joshlin2201/itspaint/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/joshlin2201/itspaint/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/joshlin2201/itspaint/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/joshlin2201/itspaint/compare/v0.22.0...v0.23.0

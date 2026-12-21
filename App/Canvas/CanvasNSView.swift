@@ -13,6 +13,9 @@ final class CanvasNSView: NSView {
         didSet {
             guard model !== oldValue else { return }
             paintedRevision = -1
+            cachedRevision = -1
+            opaqueRevision = -1
+            updateViewOptions()
             model?.onTextStyleChanged = { [weak self] change in self?.applyTextStyle(change) }
             model?.onFinishTextEditing = { [weak self] in _ = self?.commitText() }
             model?.onSaveTextEditing = { [weak self] in self?.checkpointText() ?? true }
@@ -366,6 +369,105 @@ final class CanvasNSView: NSView {
         }
         drawBrushPreview(context: context, model: model)
         drawPixelCursor(context: context, model: model)
+        drawLoupe(over: image, in: dirtyRect, context: context, model: model)
+    }
+
+    // MARK: - View overlays
+
+    private var showsLoupe = false
+    private var gridVisible = false
+    private var gridSpacing = 0
+    private var hoverPoint: NSPoint?
+    private var hoverInWindow: NSPoint?
+    private static let lensRadius: CGFloat = 60
+
+    /// These toggles are view state. Changing one never advances the document
+    /// revision or rebuilds the cached artwork.
+    func updateViewOptions() {
+        guard let model else { return }
+        if showsLoupe != model.showsLoupe {
+            showsLoupe = model.showsLoupe
+            if let hoverPoint { invalidateLens(at: hoverPoint) }
+        }
+        if gridVisible != model.showsGrid || gridSpacing != model.snapGrid {
+            gridVisible = model.showsGrid
+            gridSpacing = model.snapGrid
+            needsDisplay = true
+        }
+    }
+
+    private func lens(at point: NSPoint) -> CGRect {
+        let radius = Self.lensRadius
+        return CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2)
+    }
+
+    private func invalidateLens(at point: NSPoint) {
+        setNeedsDisplay(lens(at: point).insetBy(dx: -3, dy: -3))
+    }
+
+    private func moveLoupe(to point: NSPoint?) {
+        guard point != hoverPoint else { return }
+        if showsLoupe {
+            if let hoverPoint { invalidateLens(at: hoverPoint) }
+            if let point { invalidateLens(at: point) }
+        }
+        hoverPoint = point
+        hoverInWindow = point.map { convert($0, to: nil) }
+    }
+
+    private func drawLoupe(over image: CGImage, in dirty: NSRect, context: CGContext, model: EditorModel) {
+        guard showsLoupe, let centre = hoverPoint, bounds.contains(centre),
+              activeButton == nil, panOrigin == nil, textOrigin == nil, textEditor == nil,
+              !model.engine.isDrawing else { return }
+        let circle = lens(at: centre)
+        guard dirty.intersects(circle.insetBy(dx: -3, dy: -3)) else { return }
+
+        // Centre the pixel the tool will hit, even at a fractional fit zoom.
+        // Read a small crop from each cached image, without ants or handles.
+        let pixel = pixelPoint(from: centre)
+        let pitch = max(8, (zoom * 2).rounded(.up))
+        let reach = Int(ceil(Self.lensRadius / pitch))
+        let sample = PixelRect(x: pixel.x - reach, y: pixel.y - reach,
+                               width: reach * 2 + 1, height: reach * 2 + 1)
+            .intersection(model.engine.canvas.bounds)
+        func drawSample(_ source: CGImage, at origin: PixelPoint) {
+            let part = sample.intersection(PixelRect(
+                x: origin.x, y: origin.y, width: source.width, height: source.height
+            ))
+            guard !part.isEmpty, let crop = source.cropping(to: CGRect(
+                x: part.x - origin.x, y: part.y - origin.y, width: part.width, height: part.height
+            )) else { return }
+            context.draw(crop, in: CGRect(
+                x: (CGFloat(part.minX - pixel.x) - 0.5) * pitch,
+                y: (CGFloat(pixel.y - part.maxY) + 0.5) * pitch,
+                width: CGFloat(part.width) * pitch, height: CGFloat(part.height) * pitch
+            ))
+        }
+
+        context.saveGState()
+        context.addEllipse(in: circle)
+        context.clip()
+        drawTransparencyGrid(in: circle, context: context)
+        context.translateBy(x: centre.x, y: centre.y)
+        context.scaleBy(x: 1, y: -1)
+        context.interpolationQuality = .none
+        context.setShouldAntialias(false)
+        drawSample(image, at: .zero)
+        if let floating = model.floating, let overlay = cachedFloatingImage {
+            drawSample(overlay, at: floating.origin)
+        }
+        context.restoreGState()
+
+        // A double rim stays legible on both white documents and dark screenshots.
+        let cell = CGRect(x: centre.x - pitch / 2, y: centre.y - pitch / 2, width: pitch, height: pitch)
+        context.saveGState()
+        for (colour, width) in [(NSColor.white, 3.0), (.black, 1.0)] {
+            context.setStrokeColor(colour.cgColor)
+            context.setLineWidth(width)
+            context.strokeEllipse(in: circle)
+            context.stroke(cell)
+        }
+        context.restoreGState()
     }
 
     /// A quiet semantic checkerboard under alpha, clipped to the dirty rect.
@@ -571,7 +673,9 @@ final class CanvasNSView: NSView {
     private static let handleScreenSize: CGFloat = 8
 
     private func drawMarquee(context: CGContext, model: EditorModel) {
-        guard model.floating == nil, let selection = model.selection, !selection.isEmpty else { return }
+        guard model.floating == nil else { return }
+        if let base = model.engine.selectionBase { drawSelectionOutline(base, context: context) }
+        guard let selection = model.selection, !selection.isEmpty else { return }
 
         // An ellipse being dragged out draws as the ellipse it is. Tracing its
         // mask walks the whole box, and the mask is new on every move; the
@@ -599,6 +703,10 @@ final class CanvasNSView: NSView {
             drawAnts(along: path, context: context)
             return
         }
+        drawSelectionOutline(selection, context: context)
+    }
+
+    private func drawSelectionOutline(_ selection: Selection, context: CGContext) {
         if !selection.isRectangular, let path = maskedOutline(for: selection) {
             drawAnts(along: path, context: context)
             return
@@ -826,6 +934,18 @@ final class CanvasNSView: NSView {
         } else {
             installSheetShadow()
             updateAntsAnimation()
+            // A trackpad scroll moves the document under a stationary pointer.
+            if let clip = enclosingScrollView?.contentView {
+                grabWatch.append(NotificationCenter.default.addObserver(
+                    forName: NSView.boundsDidChangeNotification, object: clip, queue: .main
+                ) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        guard let self, let position = self.hoverInWindow else { return }
+                        let point = self.convert(position, from: nil)
+                        self.moveLoupe(to: self.visibleRect.contains(point) ? point : nil)
+                    }
+                })
+            }
             // Command-Tab, a notification stealing focus, or a sheet opening can
             // take the key-up and the mouse-up to another window, so what was held
             // down is let go here rather than waited for.
@@ -946,6 +1066,7 @@ final class CanvasNSView: NSView {
     // stroke starts from the original press point, so nothing is lost by
     // waiting to see which one it was.
     override func rightMouseDown(with event: NSEvent) {
+        moveLoupe(to: nil)
         rightPress = convert(event.locationInWindow, from: nil)
         isRightDragging = false
     }
@@ -1001,6 +1122,7 @@ final class CanvasNSView: NSView {
     private func begin(at viewPoint: NSPoint, button: PointerButton, modifiers: NSEvent.ModifierFlags,
                        clicks: Int = 1) {
         guard let model else { return }
+        moveLoupe(to: nil)
         // Text formatting remains visible while the box is being edited.
         model.isOptionsExpanded = model.tool == .text
         // A click anywhere lands an open text box before doing anything else.
@@ -1015,12 +1137,21 @@ final class CanvasNSView: NSView {
 
         let point = pixelPoint(from: viewPoint)
 
-        // Hold Option to sample a colour with any tool, the way every serious
-        // paint app does — reaching for the eyedropper and back is three
-        // actions for one decision.
-        let usesInstantAlphaModifiers = model.tool == .select
-            && model.selectionKind == .instantAlpha
-        if modifiers.contains(.option), !model.tool.isReadOnly, !usesInstantAlphaModifiers {
+        // Only an existing marquee claims these drag modifiers. On a blank
+        // canvas Shift still constrains the first box and Option samples ink.
+        let canCombine = model.tool == .select && (model.selection != nil || model.selectionKind.isPointSelect)
+        let selectionOperation: PaintEngine.SelectionOperation = if !canCombine {
+            .replace
+        } else if modifiers.contains([.shift, .option]) {
+            .intersect
+        } else if modifiers.contains(.shift) {
+            .add
+        } else if modifiers.contains(.option) {
+            .subtract
+        } else {
+            .replace
+        }
+        if modifiers.contains(.option), !model.tool.isReadOnly, !canCombine {
             if let pixel = model.canvas.pixel(at: point) {
                 model.applySwatch(PaintColour(pixel), to: button == .primary ? .foreground : .background)
             }
@@ -1036,7 +1167,7 @@ final class CanvasNSView: NSView {
         // Left button only: right-drag means "paint the background colour",
         // and a text box on the right button would be a second, secret binding.
         if !isOverFloating, button == .primary,
-           model.tool == .text || (model.tool == .select && clicks > 1),
+           model.tool == .text || (model.tool == .select && clicks > 1 && selectionOperation == .replace),
            let object = model.engine.textObjects.last(where: { $0.frame.contains(point) }) {
             model.tool = .text
             model.isOptionsExpanded = true
@@ -1060,27 +1191,12 @@ final class CanvasNSView: NSView {
         model.pointerPosition = point
         // Keep the engine's handle radius in step with the current zoom.
         model.engine.handleTolerance = canvasHandleTolerance
-        let selectionOperation: PaintEngine.SelectionOperation = if usesInstantAlphaModifiers {
-            if modifiers.contains(.shift) {
-                .add
-            } else if modifiers.contains(.option) {
-                .subtract
-            } else {
-                .replace
-            }
-        } else {
-            .replace
-        }
         let dirty = model.engine.beginStroke(
             at: point,
             button: button,
             selectionOperation: selectionOperation
         )
-        if usesInstantAlphaModifiers {
-            commitVisualChange(dirty)
-        } else {
-            commit(dirty)
-        }
+        commit(dirty)
         if model.engine.isMovingContent { cursorForCurrentTool().set() }
         // A double-click closes a polygon where it stands, which is the other
         // half of the gesture people already know from every vector tool.
@@ -1146,6 +1262,10 @@ final class CanvasNSView: NSView {
     }
 
     private func finish(_ event: NSEvent) {
+        defer {
+            let point = convert(event.locationInWindow, from: nil)
+            moveLoupe(to: visibleRect.contains(point) && textEditor == nil ? point : nil)
+        }
         if textSelectionAnchor != nil { textSelectionAnchor = nil; return }
         stopSpraying()
         if panOrigin != nil { return endPan() }
@@ -1183,19 +1303,15 @@ final class CanvasNSView: NSView {
         updateAntsAnimation()
         // Ahead of the guard: an empty rect still syncs the model's mirrors, so a
         // press that dirties nothing dims the chrome like any other gesture.
-        model?.noteChange(dirty)
+        if let model, model.tool == .select {
+            model.noteSelectionChange(dirty)
+        } else {
+            model?.noteChange(dirty)
+        }
         guard !dirty.isEmpty else { return }
         invalidate(dirty)
         // This view has painted the change; claim the revision so the SwiftUI
         // update it triggers does not repaint the whole canvas on top of it.
-        paintedRevision = model?.revision ?? paintedRevision
-    }
-
-    private func commitVisualChange(_ dirty: PixelRect) {
-        updateAntsAnimation()
-        model?.noteVisualChange(dirty)
-        guard !dirty.isEmpty else { return }
-        invalidate(dirty)
         paintedRevision = model?.revision ?? paintedRevision
     }
 
@@ -1531,7 +1647,12 @@ final class CanvasNSView: NSView {
         )
     }
 
+    override func mouseEntered(with event: NSEvent) {
+        moveLoupe(to: convert(event.locationInWindow, from: nil))
+    }
+
     override func mouseMoved(with event: NSEvent) {
+        moveLoupe(to: convert(event.locationInWindow, from: nil))
         guard let model else { return }
         let previous = model.pointerPosition
         let point = pixelPoint(for: event)
@@ -1568,6 +1689,7 @@ final class CanvasNSView: NSView {
     }
 
     override func mouseExited(with event: NSEvent) {
+        moveLoupe(to: nil)
         model?.pointerPosition = nil
     }
 
@@ -1587,9 +1709,10 @@ final class CanvasNSView: NSView {
             cancelText()
             if let box = textBox { textOrigin = nil; textBox = nil; invalidate(box.insetBy(-2)) }
             stopSpraying()
+            let wasCombining = model.engine.selectionBase != nil
             var dirty = model.engine.cancelStroke()
             dirty = dirty.union(model.engine.discardFloating())
-            dirty = dirty.union(model.engine.deselect())
+            if !wasCombining { dirty = dirty.union(model.engine.deselect()) }
             activeButton = nil
             model.isOptionsExpanded = false
             commit(dirty)
@@ -1873,6 +1996,7 @@ final class CanvasNSView: NSView {
 
     /// The window stopped being key, so nothing is held down here any more.
     private func letGoOfEverything() {
+        moveLoupe(to: nil)
         isSpaceHeld = false
         endPan()
         stopSpraying()

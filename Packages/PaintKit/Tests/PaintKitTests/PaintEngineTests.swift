@@ -1898,6 +1898,58 @@ struct SpotlightTests {
 @Suite("Combining selections")
 struct SelectionCombineTests {
 
+    @Test("Disjoint areas preserve the gap, and a solid remainder drops the mask")
+    func regionArithmetic() throws {
+        let a = Selection(bounds: PixelRect(x: 2, y: 2, width: 5, height: 4))
+        let b = Selection(bounds: PixelRect(x: 10, y: 3, width: 4, height: 3))
+        let both = try #require(a.union(b))
+        #expect(both.bounds == a.bounds.union(b.bounds) && !both.isRectangular)
+        #expect(!both.contains(PixelPoint(x: 9, y: 4)))
+        #expect(a.intersection(b) == nil && a.subtracting(a) == nil)
+        #expect(a.subtracting(b) == a && both.subtracting(b) == a)
+        #expect(both.intersection(b) == b)
+        let corner = Selection(bounds: PixelRect(x: 1, y: 1, width: 3, height: 3))
+        let result = try #require(a.subtracting(corner))
+        #expect(result.bounds == a.bounds && !result.isRectangular)
+        #expect(!result.contains(PixelPoint(x: 2, y: 2)))
+    }
+
+    @Test("Combining masks respects partial coverage and offset rows")
+    func partialCoverage() {
+        let a = Selection(bounds: PixelRect(x: 4, y: 7, width: 2, height: 2), mask: [110, 100, 200, 70])
+        let b = Selection(bounds: PixelRect(x: 5, y: 7, width: 2, height: 2), mask: [40, 60, 120, 50])
+        #expect(a.union(b)?.mask == [110, 100, 60, 200, 120, 50])
+        #expect(a.intersection(b)?.mask == [40, 70])
+        #expect(a.subtracting(b)?.mask == [110, 60, 200, 0])
+    }
+
+    @Test("A lasso or ellipse can start inside the marquee without lifting its pixels",
+          arguments: [SelectionKind.ellipse, .lasso])
+    func subtractInside(kind: SelectionKind) throws {
+        let engine = PaintEngine(width: 80, height: 60)
+        engine.settings.tool = .select
+        engine.settings.selectionKind = kind
+        engine.selectAll()
+        let original = engine.selection
+        for cancel in [true, false] {
+            engine.beginStroke(at: PixelPoint(x: 20, y: 20), selectionOperation: .subtract)
+            engine.continueStroke(to: PixelPoint(x: 40, y: 20))
+            engine.continueStroke(to: PixelPoint(x: 40, y: 40))
+            #expect(engine.selectionBase == original)
+            if cancel {
+                engine.cancelStroke()
+                #expect(engine.selection == original)
+            } else {
+                engine.endStroke(at: PixelPoint(x: 40, y: 40))
+            }
+        }
+        let result = try #require(engine.selection)
+        #expect(result.contains(.zero) && !result.contains(PixelPoint(x: 34, y: 26)))
+        #expect(result.contains(PixelPoint(x: 20, y: 39)))
+        #expect(engine.floating == nil && !engine.canUndo && engine.lassoPath.isEmpty)
+        #expect(engine.selectionBase == nil)
+    }
+
     /// The combiner as it was before it went row-wise: asks `contains` of both
     /// selections at every pixel of the result's bounds. Kept as the reference
     /// the row-wise version has to match exactly.
