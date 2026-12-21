@@ -178,11 +178,94 @@ struct CanvasRenderingTests {
     }
 
     /// A synthetic mouse event in window coordinates.
-    private func mouse(_ type: NSEvent.EventType, at point: NSPoint) -> NSEvent? {
+    private func mouse(_ type: NSEvent.EventType, at point: NSPoint, flags: NSEvent.ModifierFlags = []) -> NSEvent? {
         NSEvent.mouseEvent(
-            with: type, location: point, modifierFlags: [], timestamp: 0,
+            with: type, location: point, modifierFlags: flags, timestamp: 0,
             windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
         )
+    }
+
+    @Test("Modified marquee drags combine areas without editing the document")
+    func combineMarquees() throws {
+        let document = DrawingDocument()
+        defer { document.close() }
+        let model = document.model
+        model.load(canvas: Bitmap(width: 120, height: 100), metadata: nil)
+        model.selectionKind = .rectangle
+        let view = makeView(model)
+        func drag(_ start: NSPoint, _ end: NSPoint, _ flags: NSEvent.ModifierFlags) throws {
+            let a = view.convert(start, to: nil), b = view.convert(end, to: nil)
+            view.mouseDown(with: try #require(mouse(.leftMouseDown, at: a, flags: flags)))
+            view.mouseDragged(with: try #require(mouse(.leftMouseDragged, at: b, flags: flags)))
+            view.mouseUp(with: try #require(mouse(.leftMouseUp, at: b, flags: flags)))
+        }
+        try drag(NSPoint(x: 10, y: 10), NSPoint(x: 29, y: 29), [])
+        try drag(NSPoint(x: 60, y: 10), NSPoint(x: 99, y: 29), .shift)
+        let both = try #require(model.selection)
+        #expect(both.bounds == PixelRect(x: 10, y: 10, width: 90, height: 20))
+        #expect(!both.contains(PixelPoint(x: 45, y: 20)))
+        try drag(NSPoint(x: 15, y: 15), NSPoint(x: 24, y: 24), .option)
+        #expect(model.selection?.contains(PixelPoint(x: 20, y: 20)) == false)
+        try drag(NSPoint(x: 55, y: 0), NSPoint(x: 80, y: 50), [.shift, .option])
+        #expect(model.selection == Selection(bounds: PixelRect(x: 60, y: 10, width: 21, height: 20)))
+        model.invertSelection()
+        model.deselect()
+        model.selectAll()
+        #expect(!document.isDocumentEdited && !model.canUndo && model.floating == nil)
+        try drag(NSPoint(x: 15, y: 15), NSPoint(x: 24, y: 24), [])
+        #expect(document.isDocumentEdited && model.canUndo && model.floating != nil)
+    }
+
+    @Test("Loupe samples square pixels right way up at a fixed screen size",
+          arguments: [0.5, 1.0, 2.0, 8.0])
+    func loupePixels(zoom: Double) throws {
+        let side = Int(240 / zoom)
+        var page = Bitmap(width: side, height: side)
+        page.setPixel(.black, at: PixelPoint(x: side / 2 + 1, y: side / 2 - 2))
+        let model = EditorModel(canvas: page)
+        model.selectTool(.select)
+        let view = makeView(model, zoom: zoom)
+        let point = view.convert(NSPoint(x: 120, y: 120), to: nil)
+        let hover = try #require(mouse(.mouseMoved, at: point))
+        view.mouseMoved(with: hover)
+        let initial = try #require(render(view))
+        let pitch = max(8, Int(zoom * 2))
+        let probe = PixelPoint(x: 120 + pitch, y: 120 - 2 * pitch)
+        #expect(initial.pixel(at: probe) == .white)
+        let revision = model.revision
+        model.showsLoupe = true
+        view.updateViewOptions()
+        let lens = try #require(render(view))
+        #expect(lens.pixel(at: probe) == .black)
+        #expect(lens.pixel(at: PixelPoint(x: probe.x + 3, y: probe.y + 3)) == .black)
+        #expect(lens.pixel(at: PixelPoint(x: probe.x + pitch, y: probe.y)) == .white)
+        #expect(lens.pixel(at: PixelPoint(x: 180, y: 120)) != .white, "the rim moved with zoom")
+        #expect(lens.pixel(at: PixelPoint(x: 185, y: 120)) == .white)
+        view.mouseExited(with: hover)
+        let exited = try #require(render(view))
+        #expect(exited.pixel(at: probe) == .white)
+        #expect(model.revision == revision && !model.canUndo && model.canvas == page)
+    }
+
+    @Test("Loupe includes the floating pixels but disappears for the drag")
+    func loupeDrag() throws {
+        let page = Bitmap(width: 240, height: 240)
+        let model = EditorModel(canvas: page)
+        model.showsLoupe = true
+        model.noteChange(model.engine.paste(Bitmap(width: 10, height: 10, fill: .black)))
+        let view = makeView(model)
+        let point = view.convert(NSPoint(x: 120, y: 120), to: nil)
+        let probe = PixelPoint(x: 144, y: 120)
+        view.mouseMoved(with: try #require(mouse(.mouseMoved, at: point)))
+        let hover = try #require(render(view))
+        #expect(hover.pixel(at: probe) == .black)
+        view.mouseDown(with: try #require(mouse(.leftMouseDown, at: point)))
+        let pressed = try #require(render(view))
+        #expect(pressed.pixel(at: probe) == .white)
+        view.mouseUp(with: try #require(mouse(.leftMouseUp, at: point)))
+        let released = try #require(render(view))
+        #expect(released.pixel(at: probe) == .black)
+        #expect(model.canvas == page && model.floating != nil)
     }
 
     @Test("Dragging a text box and typing lands real pixels")

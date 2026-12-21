@@ -92,6 +92,7 @@ extension DrawingDocument {
             Tokens.Chrome.canvasArea(in: size, rail: model.chromeEdge)
         )
     }
+    @IBAction func toggleLoupe(_ sender: Any?) { model.showsLoupe.toggle() }
     @IBAction func togglePixelGrid(_ sender: Any?) { model.showsGrid.toggle() }
 
     /// Off, or the last spacing used. The menu carries the sizes; this is the
@@ -205,7 +206,19 @@ extension DrawingDocument {
     /// commands that genuinely cannot run right now. A menu that offers
     /// "Crop to Selection" with nothing selected teaches people to distrust it.
     override func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if let operation = menuItem.representedObject as? ImageTransform.Exact {
+            menuItem.title = operation.menuTitle(hasSelection: model.hasSelection)
+            return !model.isDragging
+        }
         switch menuItem.action {
+        case #selector(showRotateSheet(_:)):
+            menuItem.title = model.hasSelection ? "Rotate Entire Image…" : "Rotate…"
+            return !model.isDragging
+
+        case #selector(toggleLoupe(_:)):
+            menuItem.state = model.showsLoupe ? .on : .off
+            return true
+
         case #selector(togglePixelGrid(_:)):
             menuItem.state = model.showsGrid ? .on : .off
             // The grid is meaningless until a pixel is comfortably bigger than

@@ -44,6 +44,7 @@ struct CanvasScrollView: NSViewRepresentable {
         guard let canvas = scrollView.documentView as? CanvasNSView else { return }
         canvas.model = model
         canvas.zoom = model.zoom
+        canvas.updateViewOptions()
         // Switching tools lands an open text box rather than dropping it.
         canvas.commitText(unless: model.tool)
 

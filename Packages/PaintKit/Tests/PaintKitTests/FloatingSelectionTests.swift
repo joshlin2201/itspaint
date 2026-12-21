@@ -264,6 +264,12 @@ struct SelectionInteractionTests {
         #expect(!midDrag.isSettled, "a mouse move rendered the float")
         #expect(midDrag.rendered == original.rendered)
 
+        // An oversized preview would show a frame the final raster cannot fill.
+        engine.continueStroke(to: PixelPoint(x: corner.x + Bitmap.maximumDimension, y: corner.y))
+        #expect(engine.floating?.frame == midDrag.frame)
+        engine.continueStroke(to: PixelPoint(x: 8_000, y: 8_000))
+        #expect(engine.floating?.frame == midDrag.frame)
+
         var reference = midDrag
         reference.settle()
         #expect(midDrag.bitmap == reference.rendered, "mid-drag pixels differ from the settled render")

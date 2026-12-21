@@ -82,6 +82,7 @@ struct ToolOptions: View {
                     .font(.system(size: 10.5))
                     .foregroundStyle(.primary.opacity(Tokens.Ink.faint))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.9)
             }
         }
         .padding(.bottom, isVertical ? 2 : 0)
@@ -127,8 +128,9 @@ struct ToolOptions: View {
             model.background.alpha == 0 ? "Rubs through to nothing" : "Rubs back to Colour 2"
         case .text: "Click text to edit · ⌘↩ finishes"
         case .eyedropper: "⌥ from any tool"
+        case .select where model.selection != nil || model.selectionKind == .instantAlpha:
+            "⇧ add  ⌥ subtract  ⇧⌥ overlap"
         case .select where model.selectionKind == .lasso: "Closes itself"
-        case .select where model.selectionKind == .instantAlpha: "⇧ add · ⌥ subtract"
         case .select: "⌘A selects all"
         case .clone where model.cloneMode == .clone && !model.hasCloneSource:
             "Click to set the source"
