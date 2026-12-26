@@ -633,6 +633,14 @@ final class EditorModel {
         noteSelectionChange(engine.canvas.bounds)
     }
 
+    func selectFromAlpha() {
+        guard finishTextEditing() else { return }
+        landPendingWork()
+        let dirty = engine.selectFromAlpha()
+        if engine.hasSelection { tool = .select }
+        noteSelectionChange(dirty)
+    }
+
     func deselect() { noteSelectionChange(engine.deselect()) }
 
     func deleteSelection() {

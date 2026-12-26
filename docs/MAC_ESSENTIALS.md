@@ -97,7 +97,8 @@ offers a command that does nothing teaches people to distrust it.
   Duplicate, Rename, Move To, Revert to Saved, Export… (format + scale),
   Copy Whole Image, Share…, Page Setup, Print
 - **Edit** — Undo, Redo, Cut, Copy, Paste, Delete, Select All,
-  Deselect, Invert Selection, Crop to Selection, Trim Borders, Swap Colours,
+  Deselect, Invert Selection, Select From Alpha, Crop to Selection, Trim Borders,
+  Swap Colours,
   Emoji & Symbols, Start Dictation
 - **View** — Zoom In/Out/Actual Size/Zoom to Fit, Show Pixel Grid, Move
   Toolbar, Colours…, Enter Full Screen
