@@ -7,6 +7,11 @@ version may still carry breaking changes to the document format.
 
 ## [Unreleased]
 
+### Added
+- **Edit ▸ Select From Alpha** selects everything that isn't transparent, text
+  included, so after Remove Background you can pick up the subject in one step.
+  Soft edges stay soft, and it adds nothing to undo.
+
 ## [0.26.0] — 2026-12-21
 
 ### Added
