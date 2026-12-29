@@ -186,6 +186,16 @@ still carry breaking changes to the document format.
    suffix identifies a stable rebuild, clear that flag and mark it as the
    latest release at publication so Homebrew can find it.
 
+   A suffix costs more than that flag. Installomator's `itspaint` label keeps
+   only the digits and dots of the latest tag, so `v0.26.0-2` reads as
+   `0.26.02`. That never equals the installed `0.26.0`, so every managed run
+   downloads the image, asks the user to quit ItsPaint for "an important
+   update", and then finds the same version. Duo's recipe matches only
+   `vX.Y.Z` tags and `ItsPaint-X.Y.Z.dmg`, so it never offers the rebuild.
+   Prefer the next patch number for a rebuild. If a suffix is the only way to
+   keep the App Store and GitHub versions equal, give the next release a plain
+   tag so both updaters recover.
+
    Both signing and notarisation degrade rather than lie: without the
    certificate the build is ad-hoc and the verification asserts *ad-hoc*, and
    the install instructions in the release notes are composed from what
