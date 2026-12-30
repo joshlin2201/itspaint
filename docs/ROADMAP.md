@@ -15,7 +15,7 @@ These are the gaps a Preview user notices in the first five minutes.
 | | Why it matters | Shape of the work |
 |---|---|---|
 | ~~**Spotlight**~~ | **Shipped.** Drag a box, everything outside dims. The "look here" mark for a busy screenshot, where another arrow is just more ink. Suggested by an outside model asked what the daily markup user actually misses, which was a better answer than anything on this list. | Done |
-| **Loupe** | Inspect a pixel under the pointer without changing zoom. | Implemented in View ▸ Loupe (`⌘L`), pending release. |
+| ~~**Loupe**~~ | **Shipped in 0.26.0.** Inspect a pixel under the pointer without changing zoom. | View ▸ Loupe (`⌘L`) |
 | **Adjust colour** | Brightness / contrast / saturation over the whole image or the selection. | `Bitmap.map(_:_:)` already applies a per-pixel transform inside a selection; this is a sheet plus three transforms and a live preview from a snapshot. |
 | **Separate border and fill wells** | Today Colour 1 strokes and Colour 2 fills, which is the classic mapping but not what a Preview user expects when they set a shape's fill. | UI only — the engine already takes both colours per shape. |
 | **Fuller image dimensions** | Fit-into presets, resolution, resample toggle, "resulting size". | `ImageTransform.scaled` and `resizedCanvas` exist; this is the sheet. DPI needs a new field in the document metadata. |
@@ -43,8 +43,9 @@ us on exactly four things; three of them are cheap.
 
 - **Arrowheads as a line style** (start, end, both) rather than a separate shape,
   matching how the dash control already works.
-- **Selection from the alpha channel** and **grow / shrink selection** — both
-  fall out of the mask model in a few lines each.
+- ~~**Selection from the alpha channel**~~ (**shipped in 0.27.0** as Edit ▸ Select
+  From Alpha) and **grow / shrink selection** — both fall out of the mask model
+  in a few lines each.
 - **Multi-page or multi-image documents.** Only if the `.itspaint` format can
   stay readable by other tools; a private container would break the promise the
   format makes.
