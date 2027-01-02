@@ -1110,10 +1110,9 @@ private struct ExportAccessory: View {
 /// sits in the `else` of the failure branch rather than after the panel closes, and
 /// why the save call sits after `super.writeSafely` returned rather than before.
 ///
-/// Until 2026-09-20 it was exports only, and the listing had 0 ratings on every
-/// storefront sixteen days after the prompt shipped. The app is sold as screenshot
-/// markup; that job ends at ⌘S, which never went near File ▸ Export. A counter on the
-/// wrong action is a prompt that fires for nobody.
+/// Until 2026-09-20 it was exports only. The app is sold as screenshot markup; that
+/// job ends at ⌘S, which never went near File ▸ Export. A counter on the wrong action
+/// is a prompt that fires for nobody.
 ///
 /// It holds no timer of its own on purpose. Apple already throttles this prompt to three
 /// a year per user and silently drops the rest, so a second scheduler here would only be
@@ -1129,8 +1128,8 @@ enum RatingRequest {
     /// `"exports"` in the shared domain is a collision waiting to happen.
     ///
     /// `.v2` since 2026-12-11. Anyone who passed 3 under the old key before 0.25.0 was
-    /// asked through the windowless `SKStoreReviewController` call, and with 0 ratings on
-    /// all seven storefronts nothing shows that one ever appeared. Kept, that count meant
+    /// asked through the windowless `SKStoreReviewController` call, and whether that ask
+    /// ever appeared is unknown. Kept, that count meant
     /// they would not meet the window-based ask until their 25th save, or never if
     /// already past it. The cost: people first asked under 0.25.0 are asked once or
     /// twice more, which Apple's limit of three a year still allows. The two groups

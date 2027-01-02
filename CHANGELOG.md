@@ -72,9 +72,9 @@ version may still carry breaking changes to the document format.
   with a paste still floating on the page and left floating. The sandbox gains
   `com.apple.security.print`, which printing needs.
 - **The App Store rating prompt asks over the window you saved from.** It used
-  the windowless StoreKit call that Apple deprecated in macOS 15, and the listing
-  still has no ratings on any storefront. It now uses `AppStore.requestReview(in:)`,
-  which Apple recommends instead. When it asks hasn't changed.
+  the windowless StoreKit call that Apple deprecated in macOS 15. It now uses
+  `AppStore.requestReview(in:)`, which Apple recommends instead. When it asks
+  hasn't changed.
 - **A hover tip no longer stays on screen under an open menu.**
 - **Text boxes resize and move the way the handles say.** The top and bottom
   handles fought back, because the height snapped to the text on every move, so
